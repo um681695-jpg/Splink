@@ -20,6 +20,7 @@ data class ShortLink(
     val title: String = "",
     val targetUrl: String = "",
     val verifySteps: Long = 4L,
+    val clickCount: Long = 0L,
     val unlockCount: Long = 0L,
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,

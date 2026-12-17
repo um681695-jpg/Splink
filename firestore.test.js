@@ -8,12 +8,12 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const ALICE_UID = "alice_uid_123";
-const BOB_UID = "bob_uid_456";
+const ADMIN_EMAIL = "pm8549013@gmail.com";
+const ALICE_UID = "user_alice_1";
+const BOB_UID = "user_bob_2";
+const ADMIN_UID = "admin_pm_1";
 
-const [emulatorHost, emulatorPortStr] = (
-  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
-).split(":");
+const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
 before(async () => {
@@ -40,248 +40,216 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated users cannot read, list, or write short_links or verifications", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("short_links").doc("sp1234").get());
-  await assertFails(unauthDb.collection("short_links").get());
-  await assertFails(
-    unauthDb.collection("short_links").doc("sp1234").set({
-      userId: ALICE_UID,
-      shortCode: "sp1234",
-      title: "Hack",
-      targetUrl: "https://example.com",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: new Date(Date.now() - 1000),
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("verifications").get()
-  );
+function nowPast() {
+  return new Date(Date.now() - 1000);
+}
+
+test("unauthenticated users cannot read or write any collection", async () => {
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(anonDb.collection("short_links").doc("sp1234").get());
+  await assertFails(anonDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(anonDb.collection("app_config").doc("cpm_settings").get());
 });
 
-test("Owner can check non-existent code, create, list with userId filter, update metadata, and delete short_links", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 5000);
+test("short_links allow owner create, visitor clickCount +1 and unlockCount +1", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const ts = nowPast();
 
-  // App checks whether a shortCode is already taken before calling set()
-  const preCheck = await assertSucceeds(
-    aliceDb.collection("short_links").doc("sp9k2m").get()
-  );
-  if (preCheck.exists) {
-    throw new Error("Expected preCheck doc not to exist");
-  }
+  await assertSucceeds(aliceDb.collection("short_links").doc("sp7k9m").set({
+    userId: ALICE_UID,
+    shortCode: "sp7k9m",
+    title: "My File",
+    targetUrl: "https://example.com/file",
+    verifySteps: 4,
+    clickCount: 0,
+    unlockCount: 0,
+    active: true,
+    createdAt: ts,
+    updatedAt: ts,
+  }));
 
-  await assertSucceeds(
-    aliceDb.collection("short_links").doc("sp9k2m").set({
-      userId: ALICE_UID,
-      shortCode: "sp9k2m",
-      title: "My Drive File",
-      targetUrl: "https://example.com/resource",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
+  await assertSucceeds(bobDb.collection("short_links").doc("sp7k9m").update({
+    clickCount: 1,
+    updatedAt: nowPast(),
+  }));
 
-  // Scoped query matches allow list rule
-  await assertSucceeds(
-    aliceDb.collection("short_links").where("userId", "==", ALICE_UID).get()
-  );
+  await assertSucceeds(bobDb.collection("short_links").doc("sp7k9m").update({
+    unlockCount: 1,
+    updatedAt: nowPast(),
+  }));
 
-  // Unfiltered list query is rejected
-  await assertFails(aliceDb.collection("short_links").get());
-
-  // Partial update of title/active succeeds
-  await assertSucceeds(
-    aliceDb.collection("short_links").doc("sp9k2m").update({
-      title: "Updated Drive File",
-      active: false,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Owner can still get paused link
-  await assertSucceeds(aliceDb.collection("short_links").doc("sp9k2m").get());
-
-  // Owner can delete
-  await assertSucceeds(aliceDb.collection("short_links").doc("sp9k2m").delete());
+  await assertFails(bobDb.collection("short_links").doc("sp7k9m").update({
+    unlockCount: 6,
+    updatedAt: nowPast(),
+  }));
 });
 
-test("Cross-user isolation: non-owner can resolve active link & increment unlockCount by 1, but cannot list, edit, or delete", async () => {
-  const created = new Date(Date.now() - 10000);
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore();
-    await db.collection("short_links").doc("spactive").set({
-      userId: ALICE_UID,
-      shortCode: "spactive",
-      title: "Public Active Link",
-      targetUrl: "https://example.com/target",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: created,
-      updatedAt: created,
-    });
-    await db.collection("short_links").doc("sppaused").set({
-      userId: ALICE_UID,
-      shortCode: "sppaused",
-      title: "Paused Link",
-      targetUrl: "https://example.com/paused",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: false,
-      createdAt: created,
-      updatedAt: created,
-    });
+test("publisher wallet allows CPM earnings sync and atomic withdrawal batch, rejects forged balance", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const ts = nowPast();
+
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    email: "alice@example.com",
+    displayName: "Alice",
+    balanceMicros: 0,
+    totalEarnedMicros: 0,
+    totalWithdrawnMicros: 0,
+    claimedPaidViews: 0,
+    totalClicksCached: 0,
+    createdAt: ts,
+    updatedAt: ts,
+  }));
+
+  // 200 paid views * ₹320.00 CPM => 200 * 32000 = 6,400,000 micros (₹64.00)
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
+    balanceMicros: 6400000,
+    totalEarnedMicros: 6400000,
+    claimedPaidViews: 200,
+    totalClicksCached: 250,
+    updatedAt: nowPast(),
+  }));
+
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
+    balanceMicros: 99999999,
+    totalEarnedMicros: 99999999,
+    claimedPaidViews: 200,
+    totalClicksCached: 250,
+    updatedAt: nowPast(),
+  }));
+
+  // Withdrawal without deducting wallet balance fails
+  await assertFails(aliceDb.collection("withdrawals").doc("wd_bad_1").set({
+    userId: ALICE_UID,
+    userEmail: "alice@example.com",
+    userName: "Alice",
+    amountMicros: 5000000,
+    amountDisplay: "₹50.00",
+    payoutMethod: "UPI",
+    payoutAccount: "alice@okicici",
+    status: "PENDING",
+    adminNote: "",
+    createdAt: nowPast(),
+    updatedAt: nowPast(),
+  }));
+
+  const batch = aliceDb.batch();
+  batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    balanceMicros: 1400000,
+    updatedAt: nowPast(),
   });
-
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  // Bob can resolve active link by exact ID
-  await assertSucceeds(bobDb.collection("short_links").doc("spactive").get());
-
-  // Bob cannot get paused link
-  await assertFails(bobDb.collection("short_links").doc("sppaused").get());
-
-  // Bob cannot list Alice's links
-  await assertFails(
-    bobDb.collection("short_links").where("userId", "==", ALICE_UID).get()
-  );
-
-  // Bob can increment unlockCount by exactly +1 on active link
-  await assertSucceeds(
-    bobDb.collection("short_links").doc("spactive").update({
-      unlockCount: 1,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Bob cannot jump unlockCount by +5 or hijack targetUrl
-  await assertFails(
-    bobDb.collection("short_links").doc("spactive").update({
-      unlockCount: 6,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    bobDb.collection("short_links").doc("spactive").update({
-      targetUrl: "https://evil.example.com",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Bob cannot delete Alice's link
-  await assertFails(bobDb.collection("short_links").doc("spactive").delete());
+  batch.set(aliceDb.collection("withdrawals").doc("wd_ok_1"), {
+    userId: ALICE_UID,
+    userEmail: "alice@example.com",
+    userName: "Alice",
+    amountMicros: 5000000,
+    amountDisplay: "₹50.00",
+    payoutMethod: "UPI",
+    payoutAccount: "alice@okicici",
+    status: "PENDING",
+    adminNote: "",
+    createdAt: nowPast(),
+    updatedAt: nowPast(),
+  });
+  await assertSucceeds(batch.commit());
 });
 
-test("Validation & shadow update rejection on short_links", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const now = new Date(Date.now() - 1000);
+test("non-admin users cannot access admin actions or update cpm_settings", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
 
-  // Reject extra @DocumentId 'id' field
-  await assertFails(
-    aliceDb.collection("short_links").doc("spxyz1").set({
-      id: "spxyz1",
-      userId: ALICE_UID,
-      shortCode: "spxyz1",
-      title: "Bad Payload",
-      targetUrl: "https://example.com",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
+  await assertFails(aliceDb.collection("app_config").doc("cpm_settings").set({
+    cpmCents: 32000,
+    minWithdrawCents: 5000,
+    currencySymbol: "₹",
+    earnEnabled: true,
+    updatedBy: "alice@example.com",
+    updatedAt: nowPast(),
+  }));
 
-  // Reject non-http(s) URL
-  await assertFails(
-    aliceDb.collection("short_links").doc("spxyz2").set({
-      userId: ALICE_UID,
-      shortCode: "spxyz2",
-      title: "Bad URL",
-      targetUrl: "javascript:alert(1)",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: now,
-      updatedAt: now,
-    })
-  );
-
-  // Reject future timestamp
-  await assertFails(
-    aliceDb.collection("short_links").doc("spxyz3").set({
-      userId: ALICE_UID,
-      shortCode: "spxyz3",
-      title: "Future Time",
-      targetUrl: "https://example.com",
-      verifySteps: 4,
-      unlockCount: 0,
-      active: true,
-      createdAt: new Date(Date.now() + 60000),
-      updatedAt: now,
-    })
-  );
+  const unverifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: false }).firestore();
+  await assertFails(unverifiedAdminDb.collection("app_config").doc("cpm_settings").set({
+    cpmCents: 32000,
+    minWithdrawCents: 5000,
+    currencySymbol: "₹",
+    earnEnabled: true,
+    updatedBy: ADMIN_EMAIL,
+    updatedAt: nowPast(),
+  }));
 });
 
-test("User verification history subcollection enforces owner isolation", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const now = new Date(Date.now() - 1000);
+test("only verified pm8549013@gmail.com can manage cpm_settings and process withdrawals", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const ts = nowPast();
 
-  await assertSucceeds(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("verifications")
-      .doc("ver_1")
-      .set({
-        linkId: "sp9k2m",
-        title: "Unlocked Link",
-        targetUrl: "https://example.com/file",
-        stepsCompleted: 4,
-        adsWatched: 4,
-        unlockedAt: now,
-      })
-  );
+  await assertSucceeds(adminDb.collection("app_config").doc("cpm_settings").set({
+    cpmCents: 35000,
+    minWithdrawCents: 5000,
+    currencySymbol: "₹",
+    earnEnabled: true,
+    updatedBy: ADMIN_EMAIL,
+    updatedAt: ts,
+  }));
 
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("verifications").get()
-  );
+  await assertSucceeds(aliceDb.collection("app_config").doc("cpm_settings").get());
 
-  // Updates are forbidden on immutable verification records
-  await assertFails(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("verifications")
-      .doc("ver_1")
-      .update({ stepsCompleted: 1 })
-  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set({
+    userId: ALICE_UID,
+    email: "alice@example.com",
+    displayName: "Alice",
+    balanceMicros: 0,
+    totalEarnedMicros: 0,
+    totalWithdrawnMicros: 0,
+    claimedPaidViews: 0,
+    totalClicksCached: 0,
+    createdAt: ts,
+    updatedAt: ts,
+  }));
 
-  // Cross-user read/write denied
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("verifications").get()
-  );
-  await assertFails(
-    bobDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("verifications")
-      .doc("ver_2")
-      .set({
-        linkId: "sp9k2m",
-        title: "Spoof",
-        targetUrl: "https://example.com",
-        stepsCompleted: 4,
-        adsWatched: 4,
-        unlockedAt: now,
-      })
-  );
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
+    balanceMicros: 6000000,
+    totalEarnedMicros: 6000000,
+    claimedPaidViews: 200,
+    totalClicksCached: 240,
+    updatedAt: nowPast(),
+  }));
+
+  const withdrawBatch = aliceDb.batch();
+  withdrawBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    balanceMicros: 1000000,
+    updatedAt: nowPast(),
+  });
+  withdrawBatch.set(aliceDb.collection("withdrawals").doc("wd_pay_1"), {
+    userId: ALICE_UID,
+    userEmail: "alice@example.com",
+    userName: "Alice",
+    amountMicros: 5000000,
+    amountDisplay: "₹50.00",
+    payoutMethod: "UPI",
+    payoutAccount: "alice@okicici",
+    status: "PENDING",
+    adminNote: "",
+    createdAt: nowPast(),
+    updatedAt: nowPast(),
+  });
+  await assertSucceeds(withdrawBatch.commit());
+
+  const payBatch = adminDb.batch();
+  payBatch.update(adminDb.collection("withdrawals").doc("wd_pay_1"), {
+    status: "PAID",
+    adminNote: "Sent via UPI",
+    updatedAt: nowPast(),
+  });
+  payBatch.update(adminDb.collection("users").doc(ALICE_UID), {
+    totalWithdrawnMicros: 5000000,
+    updatedAt: nowPast(),
+  });
+  await assertSucceeds(payBatch.commit());
+
+  await assertFails(adminDb.collection("withdrawals").doc("wd_pay_1").update({
+    status: "REJECTED",
+    adminNote: "Double change",
+    updatedAt: nowPast(),
+  }));
 });

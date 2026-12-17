@@ -1,14 +1,15 @@
 <resources>
     <string name="app_name">SP Link</string>
-    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="admob_app_id" translatable="false">ca-app-pub-8272912039067970~8651911282</string>
     <string name="tagline_short_safe_links">In-App Safe Links &amp; 4-Step Verification</string>
     <string name="auth_welcome_title">SP Link Vault</string>
     <string name="auth_welcome_subtitle">Create protected short links that stay right inside the app with 4-step AdMob video verification before unlocking.</string>
     <string name="sign_in_google">Sign in with Google</string>
     <string name="nav_dashboard">Links</string>
-    <string name="nav_open_link">Open Link</string>
+    <string name="nav_open_link">Open</string>
+    <string name="nav_earn">Earn</string>
     <string name="nav_history">History</string>
-    <string name="nav_settings">Ads &amp; Info</string>
+    <string name="nav_settings">Settings</string>
     <string name="create_link_title">Create SP Link</string>
     <string name="create_link_cta">Generate In-App Safe Link</string>
     <string name="verify_step_cta">Verify Step %1$d/4 &amp; Watch Ad</string>

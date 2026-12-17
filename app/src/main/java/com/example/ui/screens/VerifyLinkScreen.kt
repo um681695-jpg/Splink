@@ -403,7 +403,7 @@ fun VerifyLinkScreen(
                                     }
 
                                     Text(
-                                        text = "Watch a short AdMob test video ad to verify step ${state.currentStepNumber}. All ${state.totalSteps} verifications stay inside SP Link.",
+                                        text = "Watch a short AdMob video ad to verify step ${state.currentStepNumber}. All ${state.totalSteps} verifications stay inside SP Link.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -646,7 +646,7 @@ private fun AdReadyPill(
     val isReady = rewardedStatus is AdLoadStatus.Ready || interstitialStatus is AdLoadStatus.Ready
     val isLoading = rewardedStatus is AdLoadStatus.Loading || interstitialStatus is AdLoadStatus.Loading
     val label = when {
-        isReady -> "TEST AD READY"
+        isReady -> "AD READY"
         isLoading -> "LOADING AD"
         else -> "ON-DEMAND AD"
     }

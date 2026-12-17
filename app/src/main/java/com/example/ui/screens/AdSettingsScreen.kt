@@ -54,6 +54,8 @@ fun AdSettingsScreen(
     onExportLandingHtml: () -> Unit,
     onReloadTestAds: () -> Unit,
     onSignOut: () -> Unit,
+    isAdmin: Boolean = false,
+    onOpenAdminPanel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -114,6 +116,19 @@ fun AdSettingsScreen(
                             }
                         }
 
+                        if (isAdmin) {
+                            Button(
+                                onClick = onOpenAdminPanel,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_admin_panel_button")
+                            ) {
+                                Text("Open Admin Panel", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
                         OutlinedButton(
                             onClick = onSignOut,
                             shape = RoundedCornerShape(14.dp),
@@ -167,7 +182,7 @@ fun AdSettingsScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                             Text(
-                                text = "AdMob Video Ads (Test Mode)",
+                                text = "AdMob Video Ads (Live)",
                                 style = MaterialTheme.typography.titleLarge
                             )
                         }
@@ -178,7 +193,7 @@ fun AdSettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Google's official Test Ad Unit IDs are currently active for all 4 verification steps. Replace them in AdConfig.kt & strings.xml when you add your live AdMob IDs.",
+                                text = "Live AdMob IDs are active for all 4 verification steps, bonus earn videos, and banners. Avoid clicking your own live ads.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.padding(12.dp)
@@ -186,8 +201,8 @@ fun AdSettingsScreen(
                         }
 
                         AdIdRow(
-                            label = "Test App ID",
-                            value = AdConfig.TEST_APP_ID,
+                            label = "AdMob App ID",
+                            value = AdConfig.APP_ID,
                             status = null
                         )
                         AdIdRow(
@@ -196,7 +211,12 @@ fun AdSettingsScreen(
                             status = formatAdStatus(rewardedAdStatus)
                         )
                         AdIdRow(
-                            label = "Interstitial Video ID",
+                            label = "Rewarded Interstitial ID",
+                            value = AdConfig.REWARDED_INTERSTITIAL_AD_UNIT_ID,
+                            status = null
+                        )
+                        AdIdRow(
+                            label = "Interstitial ID",
                             value = AdConfig.INTERSTITIAL_VIDEO_AD_UNIT_ID,
                             status = formatAdStatus(interstitialAdStatus)
                         )
@@ -215,7 +235,7 @@ fun AdSettingsScreen(
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Preload Test Video Ads", fontWeight = FontWeight.SemiBold)
+                            Text("Preload Video Ads", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

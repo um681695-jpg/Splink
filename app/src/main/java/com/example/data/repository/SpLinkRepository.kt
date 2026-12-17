@@ -140,6 +140,7 @@ class SpLinkRepository(
                 "title" to resolvedTitle,
                 "targetUrl" to normalizedUrl,
                 "verifySteps" to DEFAULT_VERIFY_STEPS,
+                "clickCount" to 0L,
                 "unlockCount" to 0L,
                 "active" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -155,6 +156,7 @@ class SpLinkRepository(
                     title = resolvedTitle,
                     targetUrl = normalizedUrl,
                     verifySteps = DEFAULT_VERIFY_STEPS,
+                    clickCount = 0L,
                     unlockCount = 0L,
                     active = true,
                     createdAt = Timestamp.now(),
@@ -260,7 +262,16 @@ class SpLinkRepository(
             } else if (!link.active) {
                 Result.failure(IllegalStateException("This SP Link is currently paused by its creator."))
             } else {
-                Result.success(link)
+                // Record a click/view on the link when a visitor opens it
+                runCatching {
+                    db.collection(COLLECTION_SHORT_LINKS).document(code).update(
+                        mapOf(
+                            "clickCount" to FieldValue.increment(1L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                Result.success(link.copy(clickCount = link.clickCount + 1L))
             }
         } catch (e: CancellationException) {
             throw e

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.PortalConfig
+import com.example.data.model.EarnConfig
 import com.example.data.model.ShortLink
 import com.example.data.model.SpLinkCodec
 import com.example.data.model.UiState
@@ -81,6 +82,7 @@ import com.example.data.model.UiState
 fun DashboardScreen(
     linksState: UiState<List<ShortLink>>,
     portalConfig: PortalConfig,
+    earnConfig: EarnConfig,
     onMarkLocallyCopied: (String) -> Unit,
     onCreateClick: () -> Unit,
     onEditClick: (ShortLink) -> Unit,
@@ -141,8 +143,9 @@ fun DashboardScreen(
 
             is UiState.Success -> {
                 val links = linksState.data
-                val totalUnlocks = remember(links) { links.sumOf { it.unlockCount } }
-                val activeCount = remember(links) { links.count { it.active } }
+                val totalClicks = remember(links) { links.sumOf { maxOf(it.clickCount, it.unlockCount) } }
+                val totalPaidViews = remember(links) { links.sumOf { it.unlockCount } }
+                val estimatedEarned = totalPaidViews * earnConfig.perViewMicros
 
                 LazyColumn(
                     modifier = Modifier
@@ -154,8 +157,9 @@ fun DashboardScreen(
                     item(key = "hero") {
                         DashboardHeroBanner(
                             totalLinks = links.size,
-                            activeLinks = activeCount,
-                            totalUnlocks = totalUnlocks,
+                            totalClicks = totalClicks,
+                            totalPaidViews = totalPaidViews,
+                            earnedDisplay = earnConfig.formatMicros(estimatedEarned),
                             onCreateClick = onCreateClick
                         )
                     }
@@ -195,6 +199,7 @@ fun DashboardScreen(
                         items(links, key = { it.shortCode }) { link ->
                             ShortLinkCard(
                                 link = link,
+                                earnConfig = earnConfig,
                                 onVerifyAndOpen = { onVerifyAndOpen(link) },
                                 onCopy = {
                                     val shareUrl = SpLinkCodec.buildShareUrl(
@@ -261,8 +266,9 @@ fun DashboardScreen(
 @Composable
 private fun DashboardHeroBanner(
     totalLinks: Int,
-    activeLinks: Int,
-    totalUnlocks: Long,
+    totalClicks: Long,
+    totalPaidViews: Long,
+    earnedDisplay: String,
     onCreateClick: () -> Unit
 ) {
     Card(
@@ -347,23 +353,28 @@ private fun DashboardHeroBanner(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 StatChip(
                     label = "Links",
                     value = totalLinks.toString(),
+                    modifier = Modifier.weight(0.8f)
+                )
+                StatChip(
+                    label = "Clicks",
+                    value = totalClicks.toString(),
                     modifier = Modifier.weight(1f)
                 )
                 StatChip(
-                    label = "Active",
-                    value = activeLinks.toString(),
+                    label = "Paid Views",
+                    value = totalPaidViews.toString(),
                     modifier = Modifier.weight(1f)
                 )
                 StatChip(
-                    label = "Unlocks",
-                    value = totalUnlocks.toString(),
-                    modifier = Modifier.weight(1f)
+                    label = "Earned",
+                    value = earnedDisplay,
+                    modifier = Modifier.weight(1.2f)
                 )
             }
 
@@ -399,18 +410,23 @@ private fun StatChip(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -419,6 +435,7 @@ private fun StatChip(
 @Composable
 private fun ShortLinkCard(
     link: ShortLink,
+    earnConfig: EarnConfig,
     onVerifyAndOpen: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
@@ -585,6 +602,8 @@ private fun ShortLinkCard(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                val clicks = maxOf(link.clickCount, link.unlockCount)
+                val earned = earnConfig.formatMicros(link.unlockCount * earnConfig.perViewMicros)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -596,7 +615,7 @@ private fun ShortLinkCard(
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "${link.unlockCount} unlocks",
+                        text = "$clicks views • ${link.unlockCount} paid ($earned)",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

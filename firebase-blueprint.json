@@ -2,7 +2,7 @@
   "entities": {
     "ShortLink": {
       "title": "ShortLink",
-      "description": "An in-app protected SP Link with 4-step AdMob video verification and a target destination URL.",
+      "description": "An in-app protected SP Link with 4-step AdMob video verification, click tracking, paid view tracking, and a target destination URL.",
       "type": "object",
       "properties": {
         "userId": {
@@ -25,9 +25,13 @@
           "type": "integer",
           "description": "Number of in-app verification steps required before Get Link unlocks (default 4)."
         },
+        "clickCount": {
+          "type": "integer",
+          "description": "Total number of times visitors opened/clicked this link."
+        },
         "unlockCount": {
           "type": "integer",
-          "description": "Total number of times this link has completed 4-step verification and been unlocked."
+          "description": "Total number of paid views where visitors completed 4-step verification and unlocked the destination link."
         },
         "active": {
           "type": "boolean",
@@ -50,6 +54,7 @@
         "title",
         "targetUrl",
         "verifySteps",
+        "clickCount",
         "unlockCount",
         "active",
         "createdAt",
@@ -95,6 +100,175 @@
         "adsWatched",
         "unlockedAt"
       ]
+    },
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "GP Link style publisher wallet storing CPM earnings in micro-currency units (100,000 micros = 1 currency unit), claimed paid views, cached clicks, and payout totals.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the wallet owner."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the user."
+        },
+        "balanceMicros": {
+          "type": "integer",
+          "description": "Current withdrawable balance in micro-currency units (100,000 micros = 1.00 currency unit)."
+        },
+        "totalEarnedMicros": {
+          "type": "integer",
+          "description": "Cumulative CPM earnings in micro-currency units."
+        },
+        "totalWithdrawnMicros": {
+          "type": "integer",
+          "description": "Cumulative paid withdrawals in micro-currency units."
+        },
+        "claimedPaidViews": {
+          "type": "integer",
+          "description": "Total paid views (link unlocks) already credited to this publisher wallet."
+        },
+        "totalClicksCached": {
+          "type": "integer",
+          "description": "Cached total link clicks across the publisher's links."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "balanceMicros",
+        "totalEarnedMicros",
+        "totalWithdrawnMicros",
+        "claimedPaidViews",
+        "totalClicksCached",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Payout withdrawal request submitted by a publisher and processed by the admin.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the requester."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Requester email address."
+        },
+        "userName": {
+          "type": "string",
+          "description": "Requester display name."
+        },
+        "amountMicros": {
+          "type": "integer",
+          "description": "Requested withdrawal amount in micro-currency units."
+        },
+        "amountDisplay": {
+          "type": "string",
+          "description": "Formatted currency amount at request time (e.g. ₹50.00)."
+        },
+        "payoutMethod": {
+          "type": "string",
+          "enum": ["UPI", "PAYPAL", "BKASH", "NAGAD", "PAYTM", "BANK"],
+          "description": "Selected payout method."
+        },
+        "payoutAccount": {
+          "type": "string",
+          "description": "Recipient UPI ID, wallet number, PayPal email, or bank details."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "PAID", "REJECTED"],
+          "description": "Current payout processing state."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note added by admin when approving, paying, or rejecting."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "amountMicros",
+        "amountDisplay",
+        "payoutMethod",
+        "payoutAccount",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CpmEarnConfig": {
+      "title": "CpmEarnConfig",
+      "description": "Admin-managed GP Link CPM configuration controlling CPM per 1,000 views, currency symbol, and minimum withdrawal.",
+      "type": "object",
+      "properties": {
+        "cpmCents": {
+          "type": "integer",
+          "description": "Publisher CPM rate per 1,000 paid views expressed in 1/100 currency units (e.g., 32000 = ₹320.00 per 1,000 views)."
+        },
+        "minWithdrawCents": {
+          "type": "integer",
+          "description": "Minimum withdrawal threshold in 1/100 currency units (e.g., 5000 = ₹50.00)."
+        },
+        "currencySymbol": {
+          "type": "string",
+          "description": "Display currency symbol (e.g. ₹ or $)."
+        },
+        "earnEnabled": {
+          "type": "boolean",
+          "description": "Global toggle enabling or pausing CPM earnings & withdrawals."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Admin email that last updated the CPM configuration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "cpmCents",
+        "minWithdrawCents",
+        "currencySymbol",
+        "earnEnabled",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -104,11 +278,29 @@
       },
       "description": "Top-level collection of protected SP Links keyed by shortCode."
     },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserWallet"
+      },
+      "description": "Publisher CPM wallet and profile isolated to each owner and admin."
+    },
     "/users/{userId}/verifications/{verificationId}": {
       "schema": {
         "$ref": "#/entities/VerificationRecord"
       },
       "description": "User-scoped subcollection logging completed 4-step verifications and unlocked links."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": {
+        "$ref": "#/entities/WithdrawalRequest"
+      },
+      "description": "Withdrawal payout requests scoped to owner reads and admin processing."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/CpmEarnConfig"
+      },
+      "description": "Global app configuration documents such as cpm_settings managed by admin."
     }
   }
 }

@@ -11,6 +11,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Strict verified-email check for the single authorized Admin account
+    function isAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'pm8549013@gmail.com' &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -41,6 +54,7 @@ service cloud.firestore {
              data.verifySteps is int &&
              data.verifySteps >= 1 &&
              data.verifySteps <= 10 &&
+             (!('clickCount' in data) || (data.clickCount is int && data.clickCount >= 0)) &&
              data.unlockCount is int &&
              data.unlockCount >= 0 &&
              data.active is bool &&
@@ -71,14 +85,87 @@ service cloud.firestore {
              data.unlockedAt <= request.time;
     }
 
+    function isValidUserWallet(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.email is string &&
+             data.email.size() <= 160 &&
+             data.displayName is string &&
+             data.displayName.size() <= 100 &&
+             data.balanceMicros is int &&
+             data.balanceMicros >= 0 &&
+             data.balanceMicros <= 100000000000 &&
+             data.totalEarnedMicros is int &&
+             data.totalEarnedMicros >= 0 &&
+             data.totalEarnedMicros <= 100000000000 &&
+             data.totalWithdrawnMicros is int &&
+             data.totalWithdrawnMicros >= 0 &&
+             data.totalWithdrawnMicros <= 100000000000 &&
+             data.claimedPaidViews is int &&
+             data.claimedPaidViews >= 0 &&
+             data.claimedPaidViews <= 100000000 &&
+             data.totalClicksCached is int &&
+             data.totalClicksCached >= 0 &&
+             data.totalClicksCached <= 1000000000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidWithdrawal(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.userEmail is string &&
+             data.userEmail.size() >= 1 &&
+             data.userEmail.size() <= 160 &&
+             data.userName is string &&
+             data.userName.size() <= 100 &&
+             data.amountMicros is int &&
+             data.amountMicros >= 100000 &&
+             data.amountMicros <= 10000000000 &&
+             data.amountDisplay is string &&
+             data.amountDisplay.size() >= 1 &&
+             data.amountDisplay.size() <= 40 &&
+             data.payoutMethod in ['UPI', 'PAYPAL', 'BKASH', 'NAGAD', 'PAYTM', 'BANK'] &&
+             data.payoutAccount is string &&
+             data.payoutAccount.size() >= 3 &&
+             data.payoutAccount.size() <= 160 &&
+             data.status in ['PENDING', 'APPROVED', 'PAID', 'REJECTED'] &&
+             data.adminNote is string &&
+             data.adminNote.size() <= 200 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidCpmConfig(data) {
+      return data.cpmCents is int &&
+             data.cpmCents >= 100 &&
+             data.cpmCents <= 500000 &&
+             data.minWithdrawCents is int &&
+             data.minWithdrawCents >= 100 &&
+             data.minWithdrawCents <= 10000000 &&
+             data.currencySymbol is string &&
+             data.currencySymbol.size() >= 1 &&
+             data.currencySymbol.size() <= 5 &&
+             data.earnEnabled is bool &&
+             data.updatedBy is string &&
+             data.updatedBy.size() >= 1 &&
+             data.updatedBy.size() <= 160 &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /short_links/{linkId} {
-      // Owners can read any of their links; any signed-in user can check code availability or resolve an active link
       allow get: if isSignedIn() &&
                     isValidId(linkId) &&
-                    (resource == null || existing().userId == request.auth.uid || existing().active == true);
+                    (resource == null || existing().userId == request.auth.uid || existing().active == true || isAdmin());
 
-      // Owners can list only their own created links
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
                        isValidId(linkId) &&
@@ -86,14 +173,15 @@ service cloud.firestore {
                        linkId.size() <= 24 &&
                        incoming().userId == request.auth.uid &&
                        incoming().shortCode == linkId &&
+                       incoming().clickCount == 0 &&
                        incoming().unlockCount == 0 &&
                        incoming().keys().hasAll([
                          'userId', 'shortCode', 'title', 'targetUrl',
-                         'verifySteps', 'unlockCount', 'active', 'createdAt', 'updatedAt'
+                         'verifySteps', 'clickCount', 'unlockCount', 'active', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'shortCode', 'title', 'targetUrl',
-                         'verifySteps', 'unlockCount', 'active', 'createdAt', 'updatedAt'
+                         'verifySteps', 'clickCount', 'unlockCount', 'active', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidShortLink(incoming());
 
@@ -104,12 +192,19 @@ service cloud.firestore {
                        incoming().shortCode == existing().shortCode &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action 1: Owner updates link metadata or active status
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'targetUrl', 'active', 'updatedAt'
+                          ])) ||
                          (existing().userId == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'targetUrl', 'active', 'updatedAt'
                           ])) ||
-                         // Action 2: Verifier completes 4-step verification and increments unlockCount by 1
+                         (existing().active == true &&
+                          incoming().clickCount == existing().get('clickCount', 0) + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'clickCount', 'updatedAt'
+                          ])) ||
                          (existing().active == true &&
                           incoming().unlockCount == existing().unlockCount + 1 &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -119,34 +214,152 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() &&
                        isValidId(linkId) &&
-                       existing().userId == request.auth.uid;
+                       (existing().userId == request.auth.uid || isAdmin());
     }
 
-    match /users/{userId}/verifications/{verificationId} {
-      allow get: if isSignedIn() &&
-                    isValidId(verificationId) &&
-                    request.auth.uid == userId;
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
-      allow list: if isSignedIn() && request.auth.uid == userId;
+      allow list: if isAdmin();
 
-      allow create: if isSignedIn() &&
-                       isValidId(verificationId) &&
-                       request.auth.uid == userId &&
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().balanceMicros == 0 &&
+                       incoming().totalEarnedMicros == 0 &&
+                       incoming().totalWithdrawnMicros == 0 &&
+                       incoming().claimedPaidViews == 0 &&
+                       incoming().totalClicksCached == 0 &&
                        incoming().keys().hasAll([
-                         'linkId', 'title', 'targetUrl',
-                         'stepsCompleted', 'adsWatched', 'unlockedAt'
+                         'userId', 'email', 'displayName', 'balanceMicros',
+                         'totalEarnedMicros', 'totalWithdrawnMicros',
+                         'claimedPaidViews', 'totalClicksCached',
+                         'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'linkId', 'title', 'targetUrl',
-                         'stepsCompleted', 'adsWatched', 'unlockedAt'
+                         'userId', 'email', 'displayName', 'balanceMicros',
+                         'totalEarnedMicros', 'totalWithdrawnMicros',
+                         'claimedPaidViews', 'totalClicksCached',
+                         'createdAt', 'updatedAt'
                        ]) &&
-                       isValidVerificationRecord(incoming());
+                       isValidUserWallet(incoming());
 
-      allow update: if false;
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserWallet(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'balanceMicros', 'totalEarnedMicros', 'totalWithdrawnMicros', 'updatedAt'
+                          ])) ||
+                         (isOwner(userId) && (
+                           // Action 1: Refresh profile metadata & cached clicks
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'email', 'displayName', 'totalClicksCached', 'updatedAt'
+                           ]) ||
+                           // Action 2: Claim CPM earnings from verified paid views (up to max 5000.00 CPM = 500000 micros/view)
+                           (incoming().claimedPaidViews > existing().claimedPaidViews &&
+                            incoming().balanceMicros > existing().balanceMicros &&
+                            (incoming().balanceMicros - existing().balanceMicros) == (incoming().totalEarnedMicros - existing().totalEarnedMicros) &&
+                            (incoming().balanceMicros - existing().balanceMicros) <= (incoming().claimedPaidViews - existing().claimedPaidViews) * 500000 &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'balanceMicros', 'totalEarnedMicros', 'claimedPaidViews', 'totalClicksCached', 'updatedAt'
+                            ])) ||
+                           // Action 3: Deduct balance atomically for a withdrawal request
+                           (incoming().balanceMicros < existing().balanceMicros &&
+                            incoming().totalWithdrawnMicros == existing().totalWithdrawnMicros &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'balanceMicros', 'updatedAt'
+                            ]))
+                         ))
+                       );
 
-      allow delete: if isSignedIn() &&
-                       isValidId(verificationId) &&
-                       request.auth.uid == userId;
+      allow delete: if false;
+
+      match /verifications/{verificationId} {
+        allow get: if isValidId(verificationId) && (isOwner(userId) || isAdmin());
+
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(verificationId) &&
+                         incoming().keys().hasAll([
+                           'linkId', 'title', 'targetUrl',
+                           'stepsCompleted', 'adsWatched', 'unlockedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'linkId', 'title', 'targetUrl',
+                           'stepsCompleted', 'adsWatched', 'unlockedAt'
+                         ]) &&
+                         isValidVerificationRecord(incoming());
+
+        allow update: if false;
+
+        allow delete: if isValidId(verificationId) && isOwner(userId);
+      }
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() &&
+                    isValidId(withdrawalId) &&
+                    (resource == null || existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(withdrawalId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().adminNote == '' &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'userName', 'amountMicros',
+                         'amountDisplay', 'payoutMethod', 'payoutAccount',
+                         'status', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'userName', 'amountMicros',
+                         'amountDisplay', 'payoutMethod', 'payoutAccount',
+                         'status', 'adminNote', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWithdrawal(incoming()) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balanceMicros >= incoming().amountMicros &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balanceMicros ==
+                         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balanceMicros - incoming().amountMicros;
+
+      allow update: if isAdmin() &&
+                       isValidId(withdrawalId) &&
+                       isValidWithdrawal(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountMicros == existing().amountMicros &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status in ['PENDING', 'APPROVED'] &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'adminNote', 'updatedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+
+      allow list: if isAdmin();
+
+      allow create, update: if isAdmin() &&
+                               isValidId(configId) &&
+                               isValidCpmConfig(incoming()) &&
+                               incoming().keys().hasAll([
+                                 'cpmCents', 'minWithdrawCents',
+                                 'currencySymbol', 'earnEnabled', 'updatedBy', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'cpmCents', 'minWithdrawCents',
+                                 'currencySymbol', 'earnEnabled', 'updatedBy', 'updatedAt'
+                               ]);
+
+      allow delete: if false;
     }
   }
 }

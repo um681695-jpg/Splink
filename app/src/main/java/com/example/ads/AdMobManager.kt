@@ -113,10 +113,11 @@ class AdMobManager(context: Context) {
 
             isInitializing = true
             try {
-                val requestConfig = RequestConfiguration.Builder()
-                    .setTestDeviceIds(listOf(AdRequest.DEVICE_ID_EMULATOR))
-                    .build()
-                MobileAds.setRequestConfiguration(requestConfig)
+                val requestConfigBuilder = RequestConfiguration.Builder()
+                if (AdConfig.IS_TEST_MODE) {
+                    requestConfigBuilder.setTestDeviceIds(listOf(AdRequest.DEVICE_ID_EMULATOR))
+                }
+                MobileAds.setRequestConfiguration(requestConfigBuilder.build())
 
                 val initContext = resolveBestContext(loadContext)
                 val initSafetyTimeout = Runnable {
@@ -246,14 +247,19 @@ class AdMobManager(context: Context) {
 
                     override fun onAdFailedToLoad(loadError: LoadAdError) {
                         val videoDetail = formatLoadError(loadError)
-                        Log.w(TAG, "Interstitial Video failed ($videoDetail), trying standard test interstitial")
+                        Log.w(TAG, "Interstitial failed ($videoDetail)")
+                        if (AdConfig.INTERSTITIAL_AD_UNIT_ID == AdConfig.INTERSTITIAL_VIDEO_AD_UNIT_ID) {
+                            interstitialAd = null
+                            _interstitialStatus.value = AdLoadStatus.Unavailable(videoDetail)
+                            return
+                        }
                         InterstitialAd.load(
                             ctx,
                             AdConfig.INTERSTITIAL_AD_UNIT_ID,
                             AdRequest.Builder().build(),
                             object : InterstitialAdLoadCallback() {
                                 override fun onAdLoaded(stdAd: InterstitialAd) {
-                                    Log.d(TAG, "Standard Test Interstitial Ad loaded")
+                                    Log.d(TAG, "Fallback Interstitial Ad loaded")
                                     interstitialAd = stdAd
                                     _interstitialStatus.value = AdLoadStatus.Ready
                                 }
@@ -389,8 +395,14 @@ class AdMobManager(context: Context) {
                                             }
 
                                             override fun onAdFailedToLoad(interError: LoadAdError) {
-                                                Log.w(TAG, "On-demand InterstitialVideo failed (${formatLoadError(interError)})")
-                                                // Tier 4: Standard Interstitial Test Ad (ca-app-pub-3940256099942544/1033173712)
+                                                val interDetail = formatLoadError(interError)
+                                                Log.w(TAG, "On-demand Interstitial failed ($interDetail)")
+                                                if (AdConfig.INTERSTITIAL_AD_UNIT_ID == AdConfig.INTERSTITIAL_VIDEO_AD_UNIT_ID) {
+                                                    interstitialAd = null
+                                                    _interstitialStatus.value = AdLoadStatus.Unavailable(interDetail)
+                                                    onAdUnavailable(rewardedDetail)
+                                                    return
+                                                }
                                                 InterstitialAd.load(
                                                     activity,
                                                     AdConfig.INTERSTITIAL_AD_UNIT_ID,

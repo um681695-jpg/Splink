@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AdsClick
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.AdsClick
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
@@ -38,6 +41,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -75,12 +79,17 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ads.AdMobManager
 import com.example.auth.signOutUser
 import com.example.data.local.PortalConfigStore
+import com.example.data.model.AdminAccess
 import com.example.data.model.ShortLink
+import com.example.data.model.UiState
+import com.example.data.repository.EarnRepository
 import com.example.data.repository.SpLinkRepository
 import com.example.links.DeferredLinkManager
 import com.example.ui.screens.AdSettingsScreen
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.CreateEditLinkSheet
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.EarnScreen
 import com.example.ui.screens.GuestHomeScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.OpenLinkScreen
@@ -88,6 +97,7 @@ import com.example.ui.screens.PendingLinkDraft
 import com.example.ui.screens.VerifyLinkScreen
 import com.example.ui.screens.openExternalUrl
 import com.example.ui.theme.SpLinkTheme
+import com.example.ui.viewmodel.EarnAndAdminViewModel
 import com.example.ui.viewmodel.SpLinkViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -99,9 +109,11 @@ import kotlinx.coroutines.launch
 object Routes {
     const val DASHBOARD = "dashboard"
     const val OPEN_LINK = "open_link"
+    const val EARN = "earn"
     const val HISTORY = "history"
     const val SETTINGS = "settings"
     const val VERIFY = "verify"
+    const val ADMIN = "admin"
 }
 
 private data class NavTab(
@@ -114,6 +126,7 @@ private data class NavTab(
 private val MAIN_TABS = listOf(
     NavTab(Routes.DASHBOARD, R.string.nav_dashboard, Icons.Filled.Link, Icons.Outlined.Link),
     NavTab(Routes.OPEN_LINK, R.string.nav_open_link, Icons.Filled.LockOpen, Icons.Outlined.LockOpen),
+    NavTab(Routes.EARN, R.string.nav_earn, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     NavTab(Routes.HISTORY, R.string.nav_history, Icons.Filled.History, Icons.Outlined.History),
     NavTab(Routes.SETTINGS, R.string.nav_settings, Icons.Filled.AdsClick, Icons.Outlined.AdsClick)
 )
@@ -266,6 +279,27 @@ private fun MainSpLinkApp(
         }
     )
 
+    val earnViewModel: EarnAndAdminViewModel = viewModel(
+        key = "earn_$uid",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                EarnAndAdminViewModel(
+                    repository = EarnRepository(db),
+                    currentUserId = uid,
+                    currentUserEmail = currentUser.email.orEmpty(),
+                    currentUserName = currentUser.displayName.orEmpty()
+                )
+            }
+        }
+    )
+
+    val isAdmin = AdminAccess.isAdminEmail(currentUser.email)
+
     val linksState by viewModel.myLinksState.collectAsStateWithLifecycle()
     val historyState by viewModel.historyState.collectAsStateWithLifecycle()
     val verifyState by viewModel.verifyState.collectAsStateWithLifecycle()
@@ -274,6 +308,15 @@ private fun MainSpLinkApp(
     val rewardedStatus by viewModel.rewardedAdStatus.collectAsStateWithLifecycle()
     val interstitialStatus by viewModel.interstitialAdStatus.collectAsStateWithLifecycle()
     val portalConfig by portalConfigStore.config.collectAsStateWithLifecycle()
+
+    val walletState by earnViewModel.walletState.collectAsStateWithLifecycle()
+    val earnConfig by earnViewModel.earnConfigState.collectAsStateWithLifecycle()
+    val myWithdrawalsState by earnViewModel.myWithdrawalsState.collectAsStateWithLifecycle()
+    val isEarnBusy by earnViewModel.isBusy.collectAsStateWithLifecycle()
+
+    val adminWithdrawalsState by earnViewModel.adminWithdrawalsState.collectAsStateWithLifecycle()
+    val adminUsersState by earnViewModel.adminUsersState.collectAsStateWithLifecycle()
+    val adminLinksState by earnViewModel.adminLinksState.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -288,6 +331,13 @@ private fun MainSpLinkApp(
         scope.launch {
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    LaunchedEffect(linksState, walletState, earnConfig) {
+        val links = (linksState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val totalPaidViews = links.sumOf { it.unlockCount }
+        val totalClicks = links.sumOf { maxOf(it.clickCount, it.unlockCount) }
+        earnViewModel.syncCpmEarnings(totalPaidViews, totalClicks)
     }
 
     fun navigateToVerify(codeOrUri: String) {
@@ -335,6 +385,7 @@ private fun MainSpLinkApp(
     }
 
     val isVerifyScreen = currentRoute == Routes.VERIFY
+    val isAdminScreen = currentRoute == Routes.ADMIN && isAdmin
 
     if (isVerifyScreen) {
         VerifyLinkScreen(
@@ -355,6 +406,29 @@ private fun MainSpLinkApp(
             },
             onShowMessage = ::showMessage,
             adMobManager = adMobManager
+        )
+    } else if (isAdminScreen) {
+        AdminPanelScreen(
+            adminEmail = currentUser.email,
+            withdrawalsState = adminWithdrawalsState,
+            usersState = adminUsersState,
+            linksState = adminLinksState,
+            earnConfig = earnConfig,
+            isBusy = isEarnBusy,
+            onBack = { navController.popBackStack() },
+            onProcessWithdrawal = { req, status, note ->
+                earnViewModel.adminProcessWithdrawal(req, status, note, ::showMessage)
+            },
+            onSaveEarnConfig = { updatedCfg ->
+                earnViewModel.saveAdminEarnConfig(updatedCfg, ::showMessage)
+            },
+            onToggleLink = { link ->
+                earnViewModel.adminToggleLink(link, ::showMessage)
+            },
+            onDeleteLink = { code ->
+                earnViewModel.adminDeleteLink(code, ::showMessage)
+            },
+            onShowMessage = ::showMessage
         )
     } else {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -385,6 +459,29 @@ private fun MainSpLinkApp(
                             }
                         },
                         actions = {
+                            if (isAdmin) {
+                                OutlinedButton(
+                                    onClick = { navController.navigate(Routes.ADMIN) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .padding(end = 6.dp)
+                                        .height(48.dp)
+                                        .testTag("top_admin_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AdminPanelSettings,
+                                        contentDescription = "Admin Panel",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Admin",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                             FilledTonalButton(
                                 onClick = {
                                     editingLink = null
@@ -507,6 +604,7 @@ private fun MainSpLinkApp(
                             DashboardScreen(
                                 linksState = linksState,
                                 portalConfig = portalConfig,
+                                earnConfig = earnConfig,
                                 onMarkLocallyCopied = { portalConfigStore.markLocallyCopiedOrShared(it) },
                                 onCreateClick = {
                                     editingLink = null
@@ -540,6 +638,30 @@ private fun MainSpLinkApp(
                             )
                         }
 
+                        composable(Routes.EARN) {
+                            val myLinks = (linksState as? UiState.Success)?.data.orEmpty()
+                            EarnScreen(
+                                walletState = walletState,
+                                earnConfig = earnConfig,
+                                myLinks = myLinks,
+                                withdrawalsState = myWithdrawalsState,
+                                isSubmittingWithdrawal = isEarnBusy,
+                                onSubmitWithdrawal = { amountMicros, method, account, onClear ->
+                                    earnViewModel.submitWithdrawal(
+                                        amountMicros = amountMicros,
+                                        method = method,
+                                        payoutAccount = account,
+                                        onSuccess = {
+                                            onClear()
+                                            showMessage("Withdrawal request submitted!")
+                                        },
+                                        onError = ::showMessage
+                                    )
+                                },
+                                adMobManager = adMobManager
+                            )
+                        }
+
                         composable(Routes.HISTORY) {
                             HistoryScreen(
                                 historyState = historyState,
@@ -563,18 +685,25 @@ private fun MainSpLinkApp(
                                 },
                                 onReloadTestAds = {
                                     viewModel.reloadTestAds()
-                                    showMessage("Reloading AdMob test video ads...")
+                                    showMessage("Reloading AdMob video ads...")
                                 },
                                 onSignOut = {
                                     signOutUser(
                                         credentialManager = credentialManager,
                                         scope = scope
                                     )
+                                },
+                                isAdmin = isAdmin,
+                                onOpenAdminPanel = {
+                                    if (isAdmin) {
+                                        navController.navigate(Routes.ADMIN)
+                                    }
                                 }
                             )
                         }
 
                         composable(Routes.VERIFY) {}
+                        composable(Routes.ADMIN) {}
                     }
                 }
             }
