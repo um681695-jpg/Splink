@@ -1,0 +1,114 @@
+{
+  "entities": {
+    "ShortLink": {
+      "title": "ShortLink",
+      "description": "An in-app protected SP Link with 4-step AdMob video verification and a target destination URL.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the link creator."
+        },
+        "shortCode": {
+          "type": "string",
+          "description": "Unique short link code matching the document ID (4-24 alphanumeric, underscore, or hyphen characters)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title or label for the protected link (1-80 chars)."
+        },
+        "targetUrl": {
+          "type": "string",
+          "description": "Original destination URL (http:// or https://) unlocked after 4 verification steps."
+        },
+        "verifySteps": {
+          "type": "integer",
+          "description": "Number of in-app verification steps required before Get Link unlocks (default 4)."
+        },
+        "unlockCount": {
+          "type": "integer",
+          "description": "Total number of times this link has completed 4-step verification and been unlocked."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the safe link is active and resolvable by verifiers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "shortCode",
+        "title",
+        "targetUrl",
+        "verifySteps",
+        "unlockCount",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Immutable history record when a user completes 4-step AdMob verification and unlocks a destination URL.",
+      "type": "object",
+      "properties": {
+        "linkId": {
+          "type": "string",
+          "description": "Short code / document ID of the unlocked ShortLink."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the unlocked link."
+        },
+        "targetUrl": {
+          "type": "string",
+          "description": "Unlocked destination URL."
+        },
+        "stepsCompleted": {
+          "type": "integer",
+          "description": "Total verification steps completed (4)."
+        },
+        "adsWatched": {
+          "type": "integer",
+          "description": "Number of AdMob video ads shown during verification."
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when Get Link was unlocked via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "linkId",
+        "title",
+        "targetUrl",
+        "stepsCompleted",
+        "adsWatched",
+        "unlockedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/short_links/{linkId}": {
+      "schema": {
+        "$ref": "#/entities/ShortLink"
+      },
+      "description": "Top-level collection of protected SP Links keyed by shortCode."
+    },
+    "/users/{userId}/verifications/{verificationId}": {
+      "schema": {
+        "$ref": "#/entities/VerificationRecord"
+      },
+      "description": "User-scoped subcollection logging completed 4-step verifications and unlocked links."
+    }
+  }
+}

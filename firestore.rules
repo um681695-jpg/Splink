@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortLink(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.shortCode is string &&
+             data.shortCode.size() >= 4 &&
+             data.shortCode.size() <= 24 &&
+             data.shortCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.targetUrl is string &&
+             data.targetUrl.size() >= 10 &&
+             data.targetUrl.size() <= 2048 &&
+             data.targetUrl.matches('^https?://.+') &&
+             data.verifySteps is int &&
+             data.verifySteps >= 1 &&
+             data.verifySteps <= 10 &&
+             data.unlockCount is int &&
+             data.unlockCount >= 0 &&
+             data.active is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidVerificationRecord(data) {
+      return data.linkId is string &&
+             data.linkId.size() >= 4 &&
+             data.linkId.size() <= 24 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 80 &&
+             data.targetUrl is string &&
+             data.targetUrl.size() >= 10 &&
+             data.targetUrl.size() <= 2048 &&
+             data.targetUrl.matches('^https?://.+') &&
+             data.stepsCompleted is int &&
+             data.stepsCompleted >= 1 &&
+             data.stepsCompleted <= 10 &&
+             data.adsWatched is int &&
+             data.adsWatched >= 0 &&
+             data.adsWatched <= 10 &&
+             data.unlockedAt is timestamp &&
+             data.unlockedAt <= request.time;
+    }
+
+    match /short_links/{linkId} {
+      // Owners can read any of their links; any signed-in user can check code availability or resolve an active link
+      allow get: if isSignedIn() &&
+                    isValidId(linkId) &&
+                    (resource == null || existing().userId == request.auth.uid || existing().active == true);
+
+      // Owners can list only their own created links
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(linkId) &&
+                       linkId.size() >= 4 &&
+                       linkId.size() <= 24 &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().shortCode == linkId &&
+                       incoming().unlockCount == 0 &&
+                       incoming().keys().hasAll([
+                         'userId', 'shortCode', 'title', 'targetUrl',
+                         'verifySteps', 'unlockCount', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'shortCode', 'title', 'targetUrl',
+                         'verifySteps', 'unlockCount', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidShortLink(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(linkId) &&
+                       isValidShortLink(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().shortCode == existing().shortCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Owner updates link metadata or active status
+                         (existing().userId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'targetUrl', 'active', 'updatedAt'
+                          ])) ||
+                         // Action 2: Verifier completes 4-step verification and increments unlockCount by 1
+                         (existing().active == true &&
+                          incoming().unlockCount == existing().unlockCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'unlockCount', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(linkId) &&
+                       existing().userId == request.auth.uid;
+    }
+
+    match /users/{userId}/verifications/{verificationId} {
+      allow get: if isSignedIn() &&
+                    isValidId(verificationId) &&
+                    request.auth.uid == userId;
+
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(verificationId) &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll([
+                         'linkId', 'title', 'targetUrl',
+                         'stepsCompleted', 'adsWatched', 'unlockedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'linkId', 'title', 'targetUrl',
+                         'stepsCompleted', 'adsWatched', 'unlockedAt'
+                       ]) &&
+                       isValidVerificationRecord(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(verificationId) &&
+                       request.auth.uid == userId;
+    }
+  }
+}

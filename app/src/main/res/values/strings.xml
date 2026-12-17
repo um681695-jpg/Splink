@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">SP Link</string>
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="tagline_short_safe_links">In-App Safe Links &amp; 4-Step Verification</string>
+    <string name="auth_welcome_title">SP Link Vault</string>
+    <string name="auth_welcome_subtitle">Create protected short links that stay right inside the app with 4-step AdMob video verification before unlocking.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_dashboard">Links</string>
+    <string name="nav_open_link">Open Link</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Ads &amp; Info</string>
+    <string name="create_link_title">Create SP Link</string>
+    <string name="create_link_cta">Generate In-App Safe Link</string>
+    <string name="verify_step_cta">Verify Step %1$d/4 &amp; Watch Ad</string>
+    <string name="get_link_cta">Get Link</string>
+    <string name="copy_sp_link">Copy SP Link</string>
+    <string name="share_sp_link">Share Link</string>
+    <string name="verify_now">Verify &amp; Open</string>
+    <string name="empty_links_title">No SP Links Yet</string>
+    <string name="empty_links_subtitle">Create your first protected link. Users verify 4 steps inside this app before unlocking the real destination.</string>
+    <string name="empty_history_title">No Unlocked Links Yet</string>
+    <string name="empty_history_subtitle">Complete a 4-step verification flow to unlock a destination URL and record it here.</string>
+    <string name="sign_out">Sign Out</string>
+</resources>

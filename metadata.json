@@ -1,0 +1,6 @@
+{
+  "name": "SP Link",
+  "description": "In-app safe link shortener with 4-step AdMob video verification and Get Link unlock",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
