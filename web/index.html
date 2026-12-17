@@ -167,6 +167,7 @@
       var code = (params.get("c") || params.get("code") || "").trim();
       var payload = (params.get("d") || "").trim();
       var apkUrl = (params.get("apk") || DEFAULT_APK_URL || "").trim();
+      var alreadyTried = params.has("tried");
 
       var titleEl = document.getElementById("linkTitle");
       var codeChip = document.getElementById("codeChip");
@@ -202,46 +203,57 @@
         ? ("splink://verify/" + encodeURIComponent(code) + (payload ? "?d=" + encodeURIComponent(payload) : ""))
         : "";
 
+      var fallbackUrlObj = new URL(window.location.href);
+      fallbackUrlObj.searchParams.set("tried", "1");
+      var fallbackUrl = fallbackUrlObj.toString();
+
       var isAndroid = /Android/i.test(navigator.userAgent || "");
       var intentUri = code
         ? ("intent://verify/" + encodeURIComponent(code) + (payload ? "?d=" + encodeURIComponent(payload) : "") +
            "#Intent;scheme=splink;package=com.aistudio.splink.mrxkqp;" +
-           "S.browser_fallback_url=" + encodeURIComponent(window.location.href) + ";end")
+           "S.browser_fallback_url=" + encodeURIComponent(fallbackUrl) + ";end")
         : "#";
 
-      function copyToken(quiet) {
-        if (!spLinkUri) return Promise.resolve(false);
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          return navigator.clipboard.writeText(spLinkUri).then(function () {
-            if (!quiet) statusMsg.textContent = "Link saved! Install & open SP Link to auto-verify.";
-            return true;
-          }).catch(function () {
-            return fallbackCopy(spLinkUri, quiet);
-          });
-        }
-        return Promise.resolve(fallbackCopy(spLinkUri, quiet));
-      }
-
-      function fallbackCopy(val, quiet) {
+      function fallbackCopy(val) {
         try {
           var ta = document.createElement("textarea");
           ta.value = val;
+          ta.setAttribute("readonly", "");
+          ta.inputMode = "none";
           ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          ta.style.left = "-9999px";
           ta.style.opacity = "0";
           document.body.appendChild(ta);
-          ta.focus();
           ta.select();
+          ta.setSelectionRange(0, val.length);
           var ok = document.execCommand("copy");
           document.body.removeChild(ta);
-          if (ok && !quiet) statusMsg.textContent = "Link saved! Install & open SP Link to auto-verify.";
           return ok;
         } catch (e) {
           return false;
         }
       }
 
+      function copyToken(quiet) {
+        if (!spLinkUri) return false;
+        var syncOk = fallbackCopy(spLinkUri);
+        if (syncOk && !quiet) {
+          statusMsg.textContent = "Link saved! Install & open SP Link — it will auto-verify.";
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(spLinkUri).then(function () {
+            if (!quiet) statusMsg.textContent = "Link saved! Install & open SP Link — it will auto-verify.";
+          }).catch(function () {});
+        }
+        return syncOk;
+      }
+
       if (spLinkUri) {
         openAppBtn.href = isAndroid ? intentUri : spLinkUri;
+        openAppBtn.addEventListener("click", function () {
+          copyToken(true);
+        });
       } else {
         openAppBtn.style.display = "none";
       }
@@ -271,6 +283,16 @@
       copyBtn.addEventListener("click", function () {
         copyToken(false);
       });
+
+      if (isAndroid && spLinkUri && !alreadyTried) {
+        try {
+          var tryKey = "splink_tried_" + code;
+          if (!sessionStorage.getItem(tryKey)) {
+            sessionStorage.setItem(tryKey, "1");
+            window.location.replace(intentUri);
+          }
+        } catch (e) {}
+      }
     })();
   </script>
 </body>

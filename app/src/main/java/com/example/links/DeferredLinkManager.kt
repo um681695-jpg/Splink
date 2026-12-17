@@ -1,6 +1,5 @@
 package com.example.links
 
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
@@ -59,28 +58,28 @@ class DeferredLinkManager(
                 ?: return
             if (!clipboard.hasPrimaryClip()) return
 
-            val desc = clipboard.primaryClipDescription ?: return
-            val hasText = desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) ||
-                desc.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)
-            if (!hasText) return
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val clipTs = desc.timestamp
-                if (clipTs > 0L && clipTs == portalConfigStore.getLastCheckedClipTimestamp()) {
-                    return
-                }
-                if (clipTs > 0L) {
-                    portalConfigStore.setLastCheckedClipTimestamp(clipTs)
-                }
+            val desc = clipboard.primaryClipDescription
+            val clipTs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && desc != null) {
+                desc.timestamp
+            } else {
+                -1L
+            }
+            if (clipTs > 0L && clipTs == portalConfigStore.getLastCheckedClipTimestamp()) {
+                return
             }
 
             val clipText = clipboard.primaryClip
+                ?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)
                 ?.coerceToText(appContext)
                 ?.toString()
                 ?.trim()
                 .orEmpty()
             if (clipText.isEmpty()) return
+
+            if (clipTs > 0L) {
+                portalConfigStore.setLastCheckedClipTimestamp(clipTs)
+            }
 
             val token = portalConfigStore.shouldAutoOpenDeferredToken(clipText) ?: return
             portalConfigStore.markDeferredLinkConsumed(token)
