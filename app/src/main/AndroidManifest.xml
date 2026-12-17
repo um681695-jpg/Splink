@@ -42,6 +42,17 @@
                     android:scheme="splink"
                     android:host="verify" />
             </intent-filter>
+
+            <!-- Hosted Web Gate Deep Linking: https://um681695-jpg.github.io/Splink/... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="um681695-jpg.github.io"
+                    android:pathPrefix="/Splink" />
+            </intent-filter>
         </activity>
 
         <provider

@@ -97,7 +97,7 @@ fun PortalConfigCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "1) Add your APK/Play Store download link.\n2) Tap 'Export index.html' and host it free (Netlify Drop / GitHub Pages / Firebase Hosting), then paste that URL below so every shared link opens a Download page for non-app users and auto-verifies after install.",
+                    text = "Shared SP Links automatically use your Web Gate URL below. Non-app receivers see a Download SP Link page and auto-verify this link after opening the app.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp)
@@ -108,7 +108,7 @@ fun PortalConfigCard(
                 value = appDownloadUrl,
                 onValueChange = { appDownloadUrl = it },
                 label = { Text("App Download URL (APK / Play Store)") },
-                placeholder = { Text("https://example.com/sp-link.apk") },
+                placeholder = { Text("https://um681695-jpg.github.io/Splink/src/sp-link-debug.apk") },
                 leadingIcon = { Icon(Icons.Filled.CloudDownload, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier
@@ -120,7 +120,7 @@ fun PortalConfigCard(
                 value = webPortalUrl,
                 onValueChange = { webPortalUrl = it },
                 label = { Text("Web Gate URL (Hosted index.html)") },
-                placeholder = { Text("https://your-site.netlify.app") },
+                placeholder = { Text("https://um681695-jpg.github.io/Splink/") },
                 leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier

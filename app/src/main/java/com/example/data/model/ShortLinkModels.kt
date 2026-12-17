@@ -108,8 +108,12 @@ object SpLinkCodec {
                 builder.appendQueryParameter("d", encodedPayload)
             }
             val cleanApk = appDownloadUrl.trim()
-            if (cleanApk.startsWith("https://", ignoreCase = true) ||
-                cleanApk.startsWith("http://", ignoreCase = true)
+            val portalPrefix = cleanPortal.trimEnd('/') + "/"
+            val isSameOriginApk = cleanApk.startsWith(portalPrefix, ignoreCase = true)
+            if (!isSameOriginApk && (
+                    cleanApk.startsWith("https://", ignoreCase = true) ||
+                    cleanApk.startsWith("http://", ignoreCase = true)
+                )
             ) {
                 builder.appendQueryParameter("apk", cleanApk)
             }

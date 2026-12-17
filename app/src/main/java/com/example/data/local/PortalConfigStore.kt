@@ -30,15 +30,17 @@ class PortalConfigStore(context: Context) {
     val config: StateFlow<PortalConfig> = _config.asStateFlow()
 
     private fun loadConfig(): PortalConfig {
+        val storedWeb = prefs.getString(KEY_WEB_PORTAL_URL, null)?.trim().orEmpty()
+        val storedApk = prefs.getString(KEY_APP_DOWNLOAD_URL, null)?.trim().orEmpty()
         return PortalConfig(
-            webPortalUrl = prefs.getString(KEY_WEB_PORTAL_URL, "").orEmpty().trim(),
-            appDownloadUrl = prefs.getString(KEY_APP_DOWNLOAD_URL, "").orEmpty().trim()
+            webPortalUrl = storedWeb.ifEmpty { DEFAULT_WEB_PORTAL_URL },
+            appDownloadUrl = storedApk.ifEmpty { DEFAULT_APP_DOWNLOAD_URL }
         )
     }
 
     fun saveConfig(webPortalUrl: String, appDownloadUrl: String): PortalConfig {
-        val cleanPortal = normalizeOptionalHttpUrl(webPortalUrl)
-        val cleanDownload = normalizeOptionalHttpUrl(appDownloadUrl)
+        val cleanPortal = normalizeOptionalHttpUrl(webPortalUrl).ifEmpty { DEFAULT_WEB_PORTAL_URL }
+        val cleanDownload = normalizeOptionalHttpUrl(appDownloadUrl).ifEmpty { DEFAULT_APP_DOWNLOAD_URL }
         prefs.edit()
             .putString(KEY_WEB_PORTAL_URL, cleanPortal)
             .putString(KEY_APP_DOWNLOAD_URL, cleanDownload)
@@ -117,6 +119,9 @@ class PortalConfigStore(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_WEB_PORTAL_URL = "https://um681695-jpg.github.io/Splink/"
+        const val DEFAULT_APP_DOWNLOAD_URL = "https://um681695-jpg.github.io/Splink/src/sp-link-debug.apk"
+
         private const val PREFS_NAME = "splink_portal_prefs"
         private const val KEY_WEB_PORTAL_URL = "web_portal_url"
         private const val KEY_APP_DOWNLOAD_URL = "app_download_url"
