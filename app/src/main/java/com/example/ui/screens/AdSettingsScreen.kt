@@ -20,8 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.AdsClick
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,20 +40,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ads.AdConfig
-import com.example.ads.AdLoadStatus
-import com.example.data.local.PortalConfig
 
 @Composable
 fun AdSettingsScreen(
     userEmail: String?,
     userDisplayName: String?,
-    rewardedAdStatus: AdLoadStatus,
-    interstitialAdStatus: AdLoadStatus,
-    portalConfig: PortalConfig,
-    onSavePortalConfig: (webPortalUrl: String, appDownloadUrl: String) -> Unit,
-    onExportLandingHtml: () -> Unit,
-    onReloadTestAds: () -> Unit,
     onSignOut: () -> Unit,
     isAdmin: Boolean = false,
     onOpenAdminPanel: () -> Unit = {},
@@ -71,14 +63,14 @@ fun AdSettingsScreen(
         ) {
             item(key = "account_card") {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(
                             1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            RoundedCornerShape(22.dp)
+                            MaterialTheme.colorScheme.outline,
+                            RoundedCornerShape(20.dp)
                         )
                 ) {
                     Column(
@@ -103,16 +95,40 @@ fun AdSettingsScreen(
                                     )
                                 }
                             }
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = userDisplayName?.takeIf { it.isNotBlank() } ?: "SP Link Creator",
-                                    style = MaterialTheme.typography.titleMedium
+                                    text = userDisplayName?.takeIf { it.isNotBlank() } ?: "Splink Creator",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = userEmail ?: "Signed in with Google",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = CircleShape
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VerifiedUser,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = "Verified",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
 
@@ -125,6 +141,8 @@ fun AdSettingsScreen(
                                     .height(48.dp)
                                     .testTag("settings_admin_panel_button")
                             ) {
+                                Icon(Icons.Filled.AdminPanelSettings, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text("Open Admin Panel", fontWeight = FontWeight.Bold)
                             }
                         }
@@ -148,147 +166,62 @@ fun AdSettingsScreen(
                 }
             }
 
-            item(key = "portal_config_card") {
-                PortalConfigCard(
-                    config = portalConfig,
-                    onSave = onSavePortalConfig,
-                    onExportLandingHtml = onExportLandingHtml
-                )
-            }
-
-            item(key = "admob_info_card") {
+            item(key = "security_privacy_card") {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
                         .border(
                             1.dp,
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                            RoundedCornerShape(22.dp)
+                            MaterialTheme.colorScheme.outline,
+                            RoundedCornerShape(20.dp)
                         )
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.AdsClick,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = "AdMob Video Ads (Live)",
-                                style = MaterialTheme.typography.titleLarge
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column {
+                                Text(
+                                    text = "Account & Data Protection",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Encrypted Cloud Sync Active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                         }
 
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Live AdMob IDs are active for all 4 verification steps, bonus earn videos, and banners. Avoid clicking your own live ads.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-
-                        AdIdRow(
-                            label = "AdMob App ID",
-                            value = AdConfig.APP_ID,
-                            status = null
+                        Text(
+                            text = "Your protected links, view statistics, and creator earnings wallet are isolated to your signed-in Google account. Withdrawals can be requested once your balance reaches the minimum payout threshold.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        AdIdRow(
-                            label = "Rewarded Video ID",
-                            value = AdConfig.REWARDED_VIDEO_AD_UNIT_ID,
-                            status = formatAdStatus(rewardedAdStatus)
-                        )
-                        AdIdRow(
-                            label = "Rewarded Interstitial ID",
-                            value = AdConfig.REWARDED_INTERSTITIAL_AD_UNIT_ID,
-                            status = null
-                        )
-                        AdIdRow(
-                            label = "Interstitial ID",
-                            value = AdConfig.INTERSTITIAL_VIDEO_AD_UNIT_ID,
-                            status = formatAdStatus(interstitialAdStatus)
-                        )
-                        AdIdRow(
-                            label = "Banner Ad ID",
-                            value = AdConfig.BANNER_AD_UNIT_ID,
-                            status = null
-                        )
-
-                        Button(
-                            onClick = onReloadTestAds,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Preload Video Ads", fontWeight = FontWeight.SemiBold)
-                        }
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun AdIdRow(
-    label: String,
-    value: String,
-    status: String?
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (status != null) {
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
-        }
-    }
-}
-
-private fun formatAdStatus(status: AdLoadStatus): String = when (status) {
-    is AdLoadStatus.Idle -> "Idle"
-    is AdLoadStatus.Loading -> "Loading..."
-    is AdLoadStatus.Ready -> "Ready"
-    is AdLoadStatus.Unavailable -> status.reason
 }

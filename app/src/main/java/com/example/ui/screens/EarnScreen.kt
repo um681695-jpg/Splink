@@ -123,6 +123,9 @@ fun EarnScreen(
 
             is UiState.Success -> {
                 val wallet = walletState.data
+                val effectiveCpmCents = earnConfig.effectiveCpmCents(wallet)
+                val effectivePerViewMicros = earnConfig.effectivePerViewMicros(wallet)
+                val isCustomCpm = wallet.customCpmCents != null
                 LazyColumn(
                     modifier = Modifier
                         .widthIn(max = 680.dp)
@@ -134,6 +137,9 @@ fun EarnScreen(
                         PublisherCpmHeroCard(
                             wallet = wallet,
                             earnConfig = earnConfig,
+                            effectiveCpmCents = effectiveCpmCents,
+                            effectivePerViewMicros = effectivePerViewMicros,
+                            isCustomCpm = isCustomCpm,
                             totalClicks = maxOf(totalClicks, wallet.totalClicksCached),
                             totalPaidViews = maxOf(totalPaidViews, wallet.claimedPaidViews)
                         )
@@ -173,12 +179,16 @@ fun EarnScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = "GP Link CPM Model • ${earnConfig.cpmDisplay} / 1,000 Views",
+                                        text = if (isCustomCpm) {
+                                            "Your Custom CPM • ${earnConfig.formatCents(effectiveCpmCents)} (${earnConfig.formatApproxInrPer1kFromCents(effectiveCpmCents)})"
+                                        } else {
+                                            "Active CPM • ${earnConfig.formatCents(effectiveCpmCents)} (${earnConfig.formatApproxInrPer1kFromCents(effectiveCpmCents)})"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Share your SP Links anywhere. Every visitor who opens & completes verification counts as 1 Paid View (+${earnConfig.perViewDisplay}).",
+                                        text = "Share your SP Links anywhere. Every visitor who opens & completes verification counts as 1 Paid View (+${earnConfig.formatMicrosPrecise(effectivePerViewMicros)}).",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -227,7 +237,7 @@ fun EarnScreen(
                         items(topLinks.take(8), key = { "earn_lnk_${it.shortCode}" }) { link ->
                             val linkClicks = maxOf(link.clickCount, link.unlockCount)
                             val linkPaid = link.unlockCount
-                            val linkEarned = linkPaid * earnConfig.perViewMicros
+                            val linkEarned = linkPaid * effectivePerViewMicros
                             Card(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -448,6 +458,7 @@ fun EarnScreen(
                                     onClick = {
                                         val amountMicros = EarnConfig.parseCurrencyInputToMicros(amountInput) ?: 0L
                                         when {
+                                            wallet.blocked -> formError = "Your account is suspended by admin."
                                             !earnConfig.earnEnabled -> formError = "Withdrawals are temporarily paused by admin."
                                             payoutAccount.trim().length < 3 -> formError = "Enter a valid ${selectedMethod.label} ID."
                                             amountMicros < earnConfig.minWithdrawMicros ->
@@ -463,7 +474,7 @@ fun EarnScreen(
                                             }
                                         }
                                     },
-                                    enabled = !isSubmittingWithdrawal && earnConfig.earnEnabled,
+                                    enabled = !isSubmittingWithdrawal && earnConfig.earnEnabled && !wallet.blocked,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -558,6 +569,9 @@ fun EarnScreen(
 private fun PublisherCpmHeroCard(
     wallet: UserWallet,
     earnConfig: EarnConfig,
+    effectiveCpmCents: Long,
+    effectivePerViewMicros: Long,
+    isCustomCpm: Boolean,
     totalClicks: Long,
     totalPaidViews: Long
 ) {
@@ -568,7 +582,7 @@ private fun PublisherCpmHeroCard(
             .fillMaxWidth()
             .border(
                 1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                MaterialTheme.colorScheme.outline,
                 RoundedCornerShape(24.dp)
             )
     ) {
@@ -578,7 +592,7 @@ private fun PublisherCpmHeroCard(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
                             MaterialTheme.colorScheme.surface
                         )
                     )
@@ -610,12 +624,16 @@ private fun PublisherCpmHeroCard(
                     }
                     Column {
                         Text(
-                            text = "Publisher CPM Wallet",
+                            text = "Creator Wallet",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = if (earnConfig.earnEnabled) "Live CPM: ${earnConfig.cpmDisplay} / 1,000 Views"
-                            else "CPM System Paused",
+                            text = if (earnConfig.earnEnabled) {
+                                val tag = if (isCustomCpm) "Custom CPM" else "Active CPM"
+                                "$tag: ${earnConfig.formatCents(effectiveCpmCents)} (${earnConfig.formatApproxInrPer1kFromCents(effectiveCpmCents)})"
+                            } else {
+                                "CPM System Paused"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -627,7 +645,7 @@ private fun PublisherCpmHeroCard(
                     shape = CircleShape
                 ) {
                     Text(
-                        text = "${earnConfig.perViewDisplay}/view",
+                        text = "${earnConfig.formatMicrosPrecise(effectivePerViewMicros)}/view",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -648,6 +666,12 @@ private fun PublisherCpmHeroCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
+                Text(
+                    text = earnConfig.formatApproxInrFromMicros(wallet.balanceMicros),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             Row(
@@ -666,7 +690,7 @@ private fun PublisherCpmHeroCard(
                 )
                 WalletMiniStat(
                     label = "CPM Rate",
-                    value = earnConfig.cpmDisplay,
+                    value = earnConfig.formatCents(effectiveCpmCents),
                     modifier = Modifier.weight(1f)
                 )
             }

@@ -24,6 +24,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isNotBlocked() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('blocked', false) == false
+      );
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -108,6 +115,8 @@ service cloud.firestore {
              data.totalClicksCached is int &&
              data.totalClicksCached >= 0 &&
              data.totalClicksCached <= 1000000000 &&
+             (!('blocked' in data) || data.blocked is bool) &&
+             (!('customCpmCents' in data) || data.customCpmCents == null || (data.customCpmCents is int && data.customCpmCents >= 50 && data.customCpmCents <= 500000)) &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -124,7 +133,7 @@ service cloud.firestore {
              data.userName is string &&
              data.userName.size() <= 100 &&
              data.amountMicros is int &&
-             data.amountMicros >= 100000 &&
+             data.amountMicros >= 50000 &&
              data.amountMicros <= 10000000000 &&
              data.amountDisplay is string &&
              data.amountDisplay.size() >= 1 &&
@@ -144,11 +153,12 @@ service cloud.firestore {
 
     function isValidCpmConfig(data) {
       return data.cpmCents is int &&
-             data.cpmCents >= 100 &&
+             data.cpmCents >= 50 &&
              data.cpmCents <= 500000 &&
              data.minWithdrawCents is int &&
-             data.minWithdrawCents >= 100 &&
+             data.minWithdrawCents >= 50 &&
              data.minWithdrawCents <= 10000000 &&
+             (!('inrPerUsd' in data) || (data.inrPerUsd is int && data.inrPerUsd >= 1 && data.inrPerUsd <= 1000)) &&
              data.currencySymbol is string &&
              data.currencySymbol.size() >= 1 &&
              data.currencySymbol.size() <= 5 &&
@@ -168,6 +178,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
+                       isNotBlocked() &&
                        isValidId(linkId) &&
                        linkId.size() >= 4 &&
                        linkId.size() <= 24 &&
@@ -197,6 +208,7 @@ service cloud.firestore {
                             'title', 'targetUrl', 'active', 'updatedAt'
                           ])) ||
                          (existing().userId == request.auth.uid &&
+                          isNotBlocked() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'targetUrl', 'active', 'updatedAt'
                           ])) ||
@@ -230,16 +242,18 @@ service cloud.firestore {
                        incoming().totalWithdrawnMicros == 0 &&
                        incoming().claimedPaidViews == 0 &&
                        incoming().totalClicksCached == 0 &&
+                       incoming().get('blocked', false) == false &&
+                       incoming().get('customCpmCents', null) == null &&
                        incoming().keys().hasAll([
                          'userId', 'email', 'displayName', 'balanceMicros',
                          'totalEarnedMicros', 'totalWithdrawnMicros',
-                         'claimedPaidViews', 'totalClicksCached',
+                         'claimedPaidViews', 'totalClicksCached', 'blocked',
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'email', 'displayName', 'balanceMicros',
                          'totalEarnedMicros', 'totalWithdrawnMicros',
-                         'claimedPaidViews', 'totalClicksCached',
+                         'claimedPaidViews', 'totalClicksCached', 'blocked',
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserWallet(incoming());
@@ -252,14 +266,16 @@ service cloud.firestore {
                        (
                          (isAdmin() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
-                            'balanceMicros', 'totalEarnedMicros', 'totalWithdrawnMicros', 'updatedAt'
+                            'balanceMicros', 'totalEarnedMicros', 'totalWithdrawnMicros',
+                            'blocked', 'customCpmCents', 'updatedAt'
                           ])) ||
-                         (isOwner(userId) && (
+                         (isOwner(userId) &&
+                          existing().get('blocked', false) == false && (
                            // Action 1: Refresh profile metadata & cached clicks
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'email', 'displayName', 'totalClicksCached', 'updatedAt'
                            ]) ||
-                           // Action 2: Claim CPM earnings from verified paid views (up to max 5000.00 CPM = 500000 micros/view)
+                           // Action 2: Claim CPM earnings from verified paid views
                            (incoming().claimedPaidViews > existing().claimedPaidViews &&
                             incoming().balanceMicros > existing().balanceMicros &&
                             (incoming().balanceMicros - existing().balanceMicros) == (incoming().totalEarnedMicros - existing().totalEarnedMicros) &&
@@ -309,6 +325,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
+                       isNotBlocked() &&
                        isValidId(withdrawalId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
@@ -351,11 +368,11 @@ service cloud.firestore {
                                isValidId(configId) &&
                                isValidCpmConfig(incoming()) &&
                                incoming().keys().hasAll([
-                                 'cpmCents', 'minWithdrawCents',
+                                 'cpmCents', 'minWithdrawCents', 'inrPerUsd',
                                  'currencySymbol', 'earnEnabled', 'updatedBy', 'updatedAt'
                                ]) &&
                                incoming().keys().hasOnly([
-                                 'cpmCents', 'minWithdrawCents',
+                                 'cpmCents', 'minWithdrawCents', 'inrPerUsd',
                                  'currencySymbol', 'earnEnabled', 'updatedBy', 'updatedAt'
                                ]);
 

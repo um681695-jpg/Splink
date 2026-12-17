@@ -110,7 +110,7 @@ fun VerifyLinkScreen(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "AdMob Video Protected Gate",
+                                text = "Protected SafeLink Gate",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -403,7 +403,7 @@ fun VerifyLinkScreen(
                                     }
 
                                     Text(
-                                        text = "Watch a short AdMob video ad to verify step ${state.currentStepNumber}. All ${state.totalSteps} verifications stay inside SP Link.",
+                                        text = "Complete a quick sponsored verification check for step ${state.currentStepNumber}. All ${state.totalSteps} verifications stay inside SP Link.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -444,7 +444,7 @@ fun VerifyLinkScreen(
                                                     strokeWidth = 2.5.dp
                                                 )
                                                 Spacer(modifier = Modifier.width(10.dp))
-                                                Text("Loading Video Ad...", fontWeight = FontWeight.Bold)
+                                                Text("Verifying Step...", fontWeight = FontWeight.Bold)
                                             }
                                             state.fallbackTimerSeconds > 0 -> {
                                                 Icon(Icons.Filled.Timer, contentDescription = null)
@@ -646,9 +646,9 @@ private fun AdReadyPill(
     val isReady = rewardedStatus is AdLoadStatus.Ready || interstitialStatus is AdLoadStatus.Ready
     val isLoading = rewardedStatus is AdLoadStatus.Loading || interstitialStatus is AdLoadStatus.Loading
     val label = when {
-        isReady -> "AD READY"
-        isLoading -> "LOADING AD"
-        else -> "ON-DEMAND AD"
+        isReady -> "STEP READY"
+        isLoading -> "PREPARING"
+        else -> "SAFE CHECK"
     }
     Surface(
         color = if (isReady) MaterialTheme.colorScheme.primaryContainer

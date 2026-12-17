@@ -27,13 +27,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.PortalConfig
 import com.example.data.model.AdminAccess
 import com.example.data.model.EarnConfig
 import com.example.data.model.PayoutMethod
@@ -78,6 +83,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserWallet
 import com.example.data.model.WithdrawalRequest
 import com.example.data.model.WithdrawalStatus
+import com.example.ui.theme.StudioNavyHeader
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -96,10 +102,15 @@ fun AdminPanelScreen(
     usersState: UiState<List<UserWallet>>,
     linksState: UiState<List<ShortLink>>,
     earnConfig: EarnConfig,
+    portalConfig: PortalConfig,
     isBusy: Boolean,
     onBack: () -> Unit,
     onProcessWithdrawal: (WithdrawalRequest, WithdrawalStatus, String) -> Unit,
     onSaveEarnConfig: (EarnConfig) -> Unit,
+    onSetUserBlocked: (UserWallet, Boolean) -> Unit,
+    onSetUserCustomCpm: (UserWallet, Long?) -> Unit,
+    onSavePortalConfig: (String, String) -> Unit,
+    onExportLandingHtml: () -> Unit,
     onToggleLink: (ShortLink) -> Unit,
     onDeleteLink: (String) -> Unit,
     onShowMessage: (String) -> Unit
@@ -122,8 +133,12 @@ fun AdminPanelScreen(
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var payoutFilter by remember { mutableStateOf(WithdrawalFilter.PENDING) }
+    var userSearch by remember { mutableStateOf("") }
     var pendingActionDialog by remember { mutableStateOf<Pair<WithdrawalRequest, WithdrawalStatus>?>(null) }
     var adminNoteInput by remember { mutableStateOf("") }
+    var userPendingBlockToggle by remember { mutableStateOf<UserWallet?>(null) }
+    var userEditingCpm by remember { mutableStateOf<UserWallet?>(null) }
+    var customCpmInput by remember { mutableStateOf("") }
 
     val dateFormatter = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
 
@@ -137,9 +152,13 @@ fun AdminPanelScreen(
             st == WithdrawalStatus.PENDING || st == WithdrawalStatus.APPROVED
         }
     }
-    val totalPaidMicros = remember(withdrawalsList) {
-        withdrawalsList.filter { WithdrawalStatus.fromRaw(it.status) == WithdrawalStatus.PAID }
-            .sumOf { it.amountMicros }
+    val blockedUsersCount = remember(usersList) { usersList.count { it.blocked } }
+    val filteredUsers = remember(usersList, userSearch) {
+        val q = userSearch.trim().lowercase()
+        if (q.isEmpty()) usersList
+        else usersList.filter {
+            it.email.lowercase().contains(q) || it.displayName.lowercase().contains(q)
+        }
     }
 
     Scaffold(
@@ -149,7 +168,11 @@ fun AdminPanelScreen(
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = androidx.compose.ui.graphics.Color.White
+                        )
                     }
                 },
                 title = {
@@ -157,19 +180,24 @@ fun AdminPanelScreen(
                         Icon(
                             imageVector = Icons.Filled.AdminPanelSettings,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = androidx.compose.ui.graphics.Color(0xFF60A5FA)
                         )
                         Column {
-                            Text("Admin Panel", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Admin Panel",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 text = AdminAccess.ADMIN_EMAIL,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = androidx.compose.ui.graphics.Color(0xFF94A3B8)
                             )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = StudioNavyHeader)
             )
         }
     ) { innerPadding ->
@@ -179,11 +207,14 @@ fun AdminPanelScreen(
                 .padding(innerPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface
+            ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    text = { Text("Payouts ($pendingCount)") }
+                    text = { Text("Users (${usersList.size})") }
                 )
                 Tab(
                     selected = selectedTab == 1,
@@ -193,7 +224,7 @@ fun AdminPanelScreen(
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Users (${usersList.size})") }
+                    text = { Text("Payouts ($pendingCount)") }
                 )
             }
 
@@ -210,14 +241,228 @@ fun AdminPanelScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         AdminStatBox("Users", "${usersList.size}", Modifier.weight(1f))
+                        AdminStatBox("Blocked", "$blockedUsersCount", Modifier.weight(1f))
                         AdminStatBox("Pending", "$pendingCount", Modifier.weight(1f))
-                        AdminStatBox("Paid", earnConfig.formatMicros(totalPaidMicros), Modifier.weight(1f))
                         AdminStatBox("CPM", earnConfig.cpmDisplay, Modifier.weight(1f))
                     }
                 }
 
                 when (selectedTab) {
                     0 -> {
+                        item(key = "user_search_bar") {
+                            OutlinedTextField(
+                                value = userSearch,
+                                onValueChange = { userSearch = it },
+                                placeholder = { Text("Search users by name or email...") },
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        if (filteredUsers.isEmpty()) {
+                            item(key = "no_users") {
+                                Text(
+                                    text = if (usersList.isEmpty()) "No registered users yet." else "No matching users found.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            items(filteredUsers, key = { "u_${it.userId}" }) { user ->
+                                val effectiveCpm = earnConfig.effectiveCpmCents(user)
+                                val hasCustomCpm = user.customCpmCents != null
+                                val isSelfAdmin = AdminAccess.isAdminEmail(user.email)
+
+                                Card(
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(
+                                            1.dp,
+                                            if (user.blocked) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.outline,
+                                            RoundedCornerShape(18.dp)
+                                        )
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = user.displayName.ifBlank { user.email },
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = user.email,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Surface(
+                                                color = if (user.blocked) MaterialTheme.colorScheme.errorContainer
+                                                else MaterialTheme.colorScheme.secondaryContainer,
+                                                shape = CircleShape
+                                            ) {
+                                                Text(
+                                                    text = if (user.blocked) "BLOCKED" else "ACTIVE",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (user.blocked) MaterialTheme.colorScheme.onErrorContainer
+                                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Bal: ${earnConfig.formatMicros(user.balanceMicros)} (${earnConfig.formatApproxInrFromMicros(user.balanceMicros)}) • Views: ${user.totalClicksCached} (${user.claimedPaidViews} paid)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Active CPM: ${earnConfig.formatCents(effectiveCpm)} (${if (hasCustomCpm) "Custom Boost" else "Global Default"})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (hasCustomCpm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    customCpmInput = String.format(Locale.US, "%.2f", effectiveCpm / 100.0)
+                                                    userEditingCpm = user
+                                                },
+                                                enabled = !isBusy,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                            ) {
+                                                Icon(Icons.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Set CPM")
+                                            }
+
+                                            if (!isSelfAdmin) {
+                                                Button(
+                                                    onClick = { userPendingBlockToggle = user },
+                                                    enabled = !isBusy,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = if (user.blocked) MaterialTheme.colorScheme.secondary
+                                                        else MaterialTheme.colorScheme.error,
+                                                        contentColor = androidx.compose.ui.graphics.Color.White
+                                                    ),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(48.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (user.blocked) Icons.Filled.CheckCircle else Icons.Filled.Block,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(if (user.blocked) "Unblock" else "Block")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item(key = "links_section_title") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("All Protected Links (${linksList.size})", style = MaterialTheme.typography.titleMedium)
+                        }
+                        items(linksList, key = { "lnk_${it.shortCode}" }) { link ->
+                            val clicks = maxOf(link.clickCount, link.unlockCount)
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(link.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = "${link.shortCode} • $clicks clicks • ${link.unlockCount} paid • ${if (link.active) "ACTIVE" else "PAUSED"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(link.targetUrl, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Row {
+                                        IconButton(onClick = { onToggleLink(link) }) {
+                                            Icon(
+                                                imageVector = if (link.active) Icons.Filled.PauseCircle else Icons.Filled.PlayCircle,
+                                                contentDescription = if (link.active) "Pause link" else "Activate link"
+                                            )
+                                        }
+                                        IconButton(onClick = { onDeleteLink(link.shortCode) }) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = "Delete link",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        item(key = "admin_rates_editor") {
+                            AdminCpmRatesCard(
+                                current = earnConfig,
+                                isBusy = isBusy,
+                                onSave = onSaveEarnConfig,
+                                onError = onShowMessage
+                            )
+                        }
+                        item(key = "admin_portal_setup") {
+                            PortalConfigCard(
+                                config = portalConfig,
+                                onSave = onSavePortalConfig,
+                                onExportLandingHtml = onExportLandingHtml
+                            )
+                        }
+                    }
+
+                    2 -> {
                         item(key = "payout_filters") {
                             Row(
                                 modifier = Modifier
@@ -288,107 +533,95 @@ fun AdminPanelScreen(
                             }
                         }
                     }
-
-                    1 -> {
-                        item(key = "admin_rates_editor") {
-                            AdminCpmRatesCard(
-                                current = earnConfig,
-                                isBusy = isBusy,
-                                onSave = onSaveEarnConfig,
-                                onError = onShowMessage
-                            )
-                        }
-                    }
-
-                    2 -> {
-                        item(key = "users_section_title") {
-                            Text("Registered Publishers (${usersList.size})", style = MaterialTheme.typography.titleMedium)
-                        }
-                        if (usersList.isEmpty()) {
-                            item(key = "no_users") {
-                                Text("No users recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        } else {
-                            items(usersList, key = { "u_${it.userId}" }) { user ->
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = user.displayName.ifBlank { user.email },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = user.email,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                        Text(
-                                            text = "Bal: ${earnConfig.formatMicros(user.balanceMicros)} • Earned: ${earnConfig.formatMicros(user.totalEarnedMicros)} • Views: ${user.totalClicksCached} (${user.claimedPaidViews} paid)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        item(key = "links_section_title") {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text("All Protected Links (${linksList.size})", style = MaterialTheme.typography.titleMedium)
-                        }
-                        items(linksList, key = { "lnk_${it.shortCode}" }) { link ->
-                            val clicks = maxOf(link.clickCount, link.unlockCount)
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(link.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            text = "${link.shortCode} • $clicks clicks • ${link.unlockCount} paid • ${if (link.active) "ACTIVE" else "PAUSED"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-                                        Text(link.targetUrl, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Row {
-                                        IconButton(onClick = { onToggleLink(link) }) {
-                                            Icon(
-                                                imageVector = if (link.active) Icons.Filled.PauseCircle else Icons.Filled.PlayCircle,
-                                                contentDescription = if (link.active) "Pause link" else "Activate link"
-                                            )
-                                        }
-                                        IconButton(onClick = { onDeleteLink(link.shortCode) }) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Delete,
-                                                contentDescription = "Delete link",
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
+    }
+
+    userPendingBlockToggle?.let { user ->
+        val nextBlocked = !user.blocked
+        AlertDialog(
+            onDismissRequest = { userPendingBlockToggle = null },
+            title = { Text(if (nextBlocked) "Block User?" else "Unblock User?") },
+            text = {
+                Text(
+                    if (nextBlocked) "Block ${user.email}? They will not be able to create links, earn CPM, or submit withdrawals."
+                    else "Restore access for ${user.email}?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        userPendingBlockToggle = null
+                        onSetUserBlocked(user, nextBlocked)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (nextBlocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+                    )
+                ) {
+                    Text(if (nextBlocked) "Block User" else "Unblock User")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { userPendingBlockToggle = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    userEditingCpm?.let { user ->
+        AlertDialog(
+            onDismissRequest = { userEditingCpm = null },
+            title = { Text("Set CPM for ${user.displayName.ifBlank { user.email }}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Boost or customize this user's CPM rate per 1,000 paid views (Global default: ${earnConfig.cpmDisplay}).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = customCpmInput,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { it.isDigit() || it == '.' }
+                            if (filtered.count { it == '.' } <= 1) customCpmInput = filtered
+                        },
+                        label = { Text("User CPM (${earnConfig.currencySymbol} / 1k views)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = {
+                            userEditingCpm = null
+                            onSetUserCustomCpm(user, null)
+                        }
+                    ) {
+                        Text("Reset to Global CPM (${earnConfig.cpmDisplay})")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = EarnConfig.parseCurrencyInputToCents(customCpmInput)
+                        if (parsed == null || parsed !in 50L..500000L) {
+                            onShowMessage("Enter a valid CPM between 0.50 and 5000.00")
+                        } else {
+                            userEditingCpm = null
+                            onSetUserCustomCpm(user, parsed)
+                        }
+                    }
+                ) {
+                    Text("Apply CPM")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { userEditingCpm = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     pendingActionDialog?.let { (req, targetStatus) ->
@@ -432,7 +665,7 @@ private fun AdminStatBox(label: String, value: String, modifier: Modifier = Modi
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(14.dp),
-        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
     ) {
         Column(modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -457,7 +690,7 @@ private fun AdminWithdrawalCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -480,7 +713,7 @@ private fun AdminWithdrawalCard(
                 Text(
                     text = "${PayoutMethod.fromRaw(req.payoutMethod).label}: ${req.payoutAccount}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(onClick = onCopyAccount) {
@@ -529,21 +762,27 @@ private fun AdminCpmRatesCard(
 ) {
     var cpmInput by remember(current.cpmCents) { mutableStateOf(String.format(Locale.US, "%.2f", current.cpmCents / 100.0)) }
     var minWithdrawInput by remember(current.minWithdrawCents) { mutableStateOf(String.format(Locale.US, "%.2f", current.minWithdrawCents / 100.0)) }
+    var inrRateInput by remember(current.inrPerUsd) { mutableStateOf(current.inrPerUsd.toString()) }
     var symbol by remember(current.currencySymbol) { mutableStateOf(current.currencySymbol) }
     var enabled by remember(current.earnEnabled) { mutableStateOf(current.earnEnabled) }
 
     val previewCpmCents = EarnConfig.parseCurrencyInputToCents(cpmInput) ?: current.cpmCents
-    val previewConfig = current.copy(cpmCents = previewCpmCents.coerceIn(100L, 500000L), currencySymbol = symbol.ifBlank { "₹" })
+    val previewInr = (inrRateInput.toLongOrNull() ?: current.inrPerUsd).coerceIn(1L, 1000L)
+    val previewConfig = current.copy(
+        cpmCents = previewCpmCents.coerceIn(50L, 500000L),
+        inrPerUsd = previewInr,
+        currencySymbol = symbol.ifBlank { "$" }
+    )
 
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("GP Link CPM Configuration", style = MaterialTheme.typography.titleMedium)
+            Text("Global CPM & Payout Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("CPM Earnings & Withdrawals Enabled", style = MaterialTheme.typography.bodyMedium)
@@ -557,50 +796,64 @@ private fun AdminCpmRatesCard(
                         val filtered = raw.filter { it.isDigit() || it == '.' }
                         if (filtered.count { it == '.' } <= 1) cpmInput = filtered
                     },
-                    label = { Text("CPM per 1,000 Views (${symbol.ifBlank { "₹" }})") },
+                    label = { Text("Global CPM (${symbol.ifBlank { "$" }} / 1k views)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     supportingText = {
-                        Text("1 Paid View = ${previewConfig.perViewDisplay}")
+                        Text("${previewConfig.formatApproxInrPer1kFromCents(previewConfig.cpmCents)} • ${previewConfig.perViewDisplay}/view")
                     },
                     modifier = Modifier.weight(1.6f)
                 )
                 OutlinedTextField(
                     value = symbol,
                     onValueChange = { if (it.length <= 5) symbol = it },
-                    label = { Text("Currency") },
+                    label = { Text("Symbol") },
                     singleLine = true,
                     modifier = Modifier.weight(0.7f)
                 )
             }
 
-            OutlinedTextField(
-                value = minWithdrawInput,
-                onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() || it == '.' }
-                    if (filtered.count { it == '.' } <= 1) minWithdrawInput = filtered
-                },
-                label = { Text("Minimum Withdrawal (${symbol.ifBlank { "₹" }})") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = minWithdrawInput,
+                    onValueChange = { raw ->
+                        val filtered = raw.filter { it.isDigit() || it == '.' }
+                        if (filtered.count { it == '.' } <= 1) minWithdrawInput = filtered
+                    },
+                    label = { Text("Min Payout (${symbol.ifBlank { "$" }})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = inrRateInput,
+                    onValueChange = { inrRateInput = it.filter { c -> c.isDigit() } },
+                    label = { Text("₹ per $1") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(0.8f)
+                )
+            }
 
             Button(
                 onClick = {
                     val parsedCpm = EarnConfig.parseCurrencyInputToCents(cpmInput)
                     val parsedMin = EarnConfig.parseCurrencyInputToCents(minWithdrawInput)
+                    val parsedInr = inrRateInput.toLongOrNull()
                     when {
-                        parsedCpm == null || parsedCpm !in 100L..500000L ->
-                            onError("Enter a valid CPM between 1.00 and 5000.00")
-                        parsedMin == null || parsedMin !in 100L..10000000L ->
-                            onError("Enter a valid minimum withdrawal >= 1.00")
+                        parsedCpm == null || parsedCpm !in 50L..500000L ->
+                            onError("Enter a valid CPM between 0.50 and 5000.00")
+                        parsedMin == null || parsedMin !in 50L..10000000L ->
+                            onError("Enter a valid minimum withdrawal >= 0.50")
+                        parsedInr == null || parsedInr !in 1L..1000L ->
+                            onError("Enter a valid INR rate (1 - 1000)")
                         else -> {
                             onSave(
                                 EarnConfig(
                                     cpmCents = parsedCpm,
                                     minWithdrawCents = parsedMin,
-                                    currencySymbol = symbol.trim().ifEmpty { "₹" },
+                                    inrPerUsd = parsedInr,
+                                    currencySymbol = symbol.trim().ifEmpty { "$" },
                                     earnEnabled = enabled,
                                     updatedBy = AdminAccess.ADMIN_EMAIL
                                 )

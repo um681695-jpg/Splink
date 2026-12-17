@@ -69,21 +69,25 @@ class EarnRepository(
                     "totalWithdrawnMicros" to 0L,
                     "claimedPaidViews" to 0L,
                     "totalClicksCached" to 0L,
+                    "blocked" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(payload).await()
             } else {
-                val existingEmail = snap.getString("email").orEmpty()
-                val existingName = snap.getString("displayName").orEmpty()
-                if (existingEmail != cleanEmail || existingName != cleanName) {
-                    docRef.update(
-                        mapOf(
-                            "email" to cleanEmail,
-                            "displayName" to cleanName,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
+                val isBlocked = snap.getBoolean("blocked") == true
+                if (!isBlocked) {
+                    val existingEmail = snap.getString("email").orEmpty()
+                    val existingName = snap.getString("displayName").orEmpty()
+                    if (existingEmail != cleanEmail || existingName != cleanName) {
+                        docRef.update(
+                            mapOf(
+                                "email" to cleanEmail,
+                                "displayName" to cleanName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
                 }
             }
             Result.success(Unit)
@@ -167,7 +171,7 @@ class EarnRepository(
         wallet: UserWallet,
         config: EarnConfig
     ): Result<Long> {
-        if (wallet.createdAt == null) return Result.success(0L)
+        if (wallet.createdAt == null || wallet.blocked) return Result.success(0L)
         val hasNewPaidViews = config.earnEnabled && totalPaidViews > wallet.claimedPaidViews
         val clicksChanged = totalClicks > wallet.totalClicksCached
         if (!hasNewPaidViews && !clicksChanged) {
@@ -180,7 +184,8 @@ class EarnRepository(
             val safeClicks = maxOf(totalClicks, totalPaidViews)
             if (hasNewPaidViews) {
                 val deltaViews = totalPaidViews - wallet.claimedPaidViews
-                val earnedMicros = deltaViews * config.perViewMicros
+                val perView = config.effectivePerViewMicros(wallet)
+                val earnedMicros = deltaViews * perView
                 db.collection(COLLECTION_USERS).document(uid).update(
                     mapOf(
                         "balanceMicros" to wallet.balanceMicros + earnedMicros,
@@ -227,8 +232,9 @@ class EarnRepository(
         return try {
             val uid = requireUserId()
             require(uid == userId) { "Signed-in user mismatch." }
+            require(!wallet.blocked) { "Your account has been suspended by Admin." }
             require(config.earnEnabled) { "Withdrawals are temporarily paused by admin." }
-            require(amountMicros >= config.minWithdrawMicros && amountMicros >= EarnConfig.MICROS_PER_CURRENCY_UNIT) {
+            require(amountMicros >= config.minWithdrawMicros && amountMicros >= 50_000L) {
                 "Minimum withdrawal is ${config.minWithdrawDisplay}."
             }
             require(wallet.balanceMicros >= amountMicros) {
@@ -335,18 +341,20 @@ class EarnRepository(
         val path = "$COLLECTION_APP_CONFIG/$DOC_CPM_SETTINGS"
         return try {
             val adminEmail = requireAdminEmail()
-            require(config.cpmCents in 100L..500000L) {
-                "CPM rate must be between 1.00 and 5000.00 per 1,000 views."
+            require(config.cpmCents in 50L..500000L) {
+                "CPM rate must be between 0.50 and 5000.00 per 1,000 views."
             }
-            require(config.minWithdrawCents in 100L..10000000L) {
-                "Minimum withdrawal must be between 1.00 and 100,000.00."
+            require(config.minWithdrawCents in 50L..10000000L) {
+                "Minimum withdrawal must be between 0.50 and 100,000.00."
             }
-            val symbol = config.currencySymbol.trim().ifEmpty { "₹" }.take(5)
+            val inrRate = config.inrPerUsd.coerceIn(1L, 1000L)
+            val symbol = config.currencySymbol.trim().ifEmpty { "$" }.take(5)
 
             db.collection(COLLECTION_APP_CONFIG).document(DOC_CPM_SETTINGS).set(
                 mapOf(
                     "cpmCents" to config.cpmCents,
                     "minWithdrawCents" to config.minWithdrawCents,
+                    "inrPerUsd" to inrRate,
                     "currencySymbol" to symbol,
                     "earnEnabled" to config.earnEnabled,
                     "updatedBy" to adminEmail,
@@ -358,6 +366,52 @@ class EarnRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetUserBlocked(targetUserId: String, blocked: Boolean): Result<Unit> {
+        val path = "$COLLECTION_USERS/$targetUserId"
+        return try {
+            requireAdminEmail()
+            require(!AdminAccess.isAdminEmail(auth.currentUser?.email) || targetUserId != auth.currentUser?.uid || !blocked) {
+                "Admin cannot block their own admin account."
+            }
+            db.collection(COLLECTION_USERS).document(targetUserId).update(
+                mapOf(
+                    "blocked" to blocked,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminSetUserCustomCpm(targetUserId: String, customCpmCents: Long?): Result<Unit> {
+        val path = "$COLLECTION_USERS/$targetUserId"
+        return try {
+            requireAdminEmail()
+            if (customCpmCents != null) {
+                require(customCpmCents in 50L..500000L) {
+                    "Custom CPM must be between $0.50 and $5000.00."
+                }
+            }
+            db.collection(COLLECTION_USERS).document(targetUserId).update(
+                mapOf(
+                    "customCpmCents" to customCpmCents,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

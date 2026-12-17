@@ -98,7 +98,7 @@ fun CreateEditLinkSheet(
             }
 
             Text(
-                text = "Safe link verification runs right inside SP Link (4 AdMob video steps -> Get Link).",
+                text = "Safe link verification runs right inside SP Link (4 quick verification steps -> Get Link).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -191,7 +191,7 @@ fun CreateEditLinkSheet(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "Verification: 4 steps with AdMob video ads -> Get Link",
+                        text = "Verification: 4-step protected check -> Get Link",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )

@@ -95,6 +95,8 @@ import com.example.data.local.PortalConfigStore
 import com.example.data.model.ShortLink
 import com.example.data.model.SpLinkCodec
 import com.example.data.repository.SpLinkRepository
+import com.example.ui.theme.StudioNavyHeader
+import com.example.ui.theme.StudioRoyalBlue
 import com.example.ui.viewmodel.VerifySessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -150,7 +152,7 @@ private class GuestVerifyController(
         _state.update {
             it.copy(
                 isShowingAd = true,
-                adNotice = "Loading AdMob video ad for Step ${current.currentStepNumber}/${current.totalSteps}..."
+                adNotice = "Verifying Step ${current.currentStepNumber}/${current.totalSteps}..."
             )
         }
 
@@ -161,7 +163,7 @@ private class GuestVerifyController(
                 _state.update {
                     it.copy(
                         isShowingAd = false,
-                        adNotice = "Please watch the full video ad to complete Step ${it.currentStepNumber}/${it.totalSteps}."
+                        adNotice = "Please complete the full check to finish Step ${it.currentStepNumber}/${it.totalSteps}."
                     )
                 }
             },
@@ -177,7 +179,7 @@ private class GuestVerifyController(
             _state.update {
                 it.copy(
                     isShowingAd = false,
-                    adNotice = "AdMob video ad unavailable ($reason). Completing in-app safety timer..."
+                    adNotice = "Completing in-app safety timer for Step ${it.currentStepNumber}..."
                 )
             }
             for (sec in FALLBACK_SECONDS downTo 1) {
@@ -276,7 +278,6 @@ fun GuestHomeScreen(
     var pasteInput by remember { mutableStateOf("") }
     var pasteError by remember { mutableStateOf<String?>(null) }
     var showCreateSheet by remember { mutableStateOf(false) }
-    var showPortalSetupSheet by remember { mutableStateOf(false) }
     var createOpenSheetForSignIn by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -346,27 +347,40 @@ fun GuestHomeScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .size(22.dp)
-                        )
+                        Surface(
+                            color = StudioRoyalBlue,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
                         )
                     }
                 },
                 actions = {
-                    FilledTonalButton(
+                    Button(
                         onClick = {
                             authError = null
                             showCreateSheet = true
                         },
                         shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = StudioRoyalBlue,
+                            contentColor = Color.White
+                        ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .padding(end = 10.dp)
@@ -387,7 +401,8 @@ fun GuestHomeScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = StudioNavyHeader,
+                    titleContentColor = Color.White
                 )
             )
         },
@@ -477,7 +492,7 @@ fun GuestHomeScreen(
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
                                 Text(
-                                    text = "Verify 4 in-app AdMob video steps and tap Get Link — or tap Create Link above.",
+                                    text = "Verify 4 quick steps and tap Get Link — or tap Create Link above.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.fillMaxWidth(0.82f)
@@ -652,58 +667,6 @@ fun GuestHomeScreen(
                     }
                 }
 
-                item(key = "guest_portal_setup") {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f),
-                                RoundedCornerShape(20.dp)
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Non-App Users? Download Gate",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = if (portalConfig.hasWebPortal) {
-                                        "Web Gate active: links open a Download App page for users without SP Link."
-                                    } else {
-                                        "Set APK Download & Web Gate URL so recipients without the app can download & auto-verify."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = { showPortalSetupSheet = true },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("guest_portal_setup_button")
-                            ) {
-                                Text(if (portalConfig.hasWebPortal) "Edit Gate" else "Setup")
-                            }
-                        }
-                    }
-                }
-
                 item(key = "cloud_signin_card") {
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -849,20 +812,6 @@ fun GuestHomeScreen(
                         createOpenSheetForSignIn = false
                     }
                 )
-            }
-        )
-    }
-
-    if (showPortalSetupSheet) {
-        PortalSetupBottomSheet(
-            config = portalConfig,
-            onDismiss = { showPortalSetupSheet = false },
-            onSave = { webUrl, apkUrl ->
-                portalConfigStore.saveConfig(webUrl, apkUrl)
-                showMessage("Portal & APK download links saved")
-            },
-            onExportLandingHtml = {
-                portalConfigStore.shareLandingHtmlPage(context, ::showMessage)
             }
         )
     }

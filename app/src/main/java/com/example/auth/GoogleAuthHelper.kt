@@ -367,8 +367,8 @@ fun AuthScreen(
                     )
                     AuthFeatureRow(
                         icon = Icons.Filled.PlayCircle,
-                        title = "4-Step AdMob Video Verification",
-                        subtitle = "Each of the 4 steps runs an AdMob test video ad before advancing."
+                        title = "4-Step SafeLink Verification",
+                        subtitle = "Each link completes 4 quick security checks inside the app."
                     )
                     AuthFeatureRow(
                         icon = Icons.Filled.VerifiedUser,

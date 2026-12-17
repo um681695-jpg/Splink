@@ -8,6 +8,7 @@ import com.google.firebase.firestore.ServerTimestamp
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
+import kotlin.math.roundToLong
 
 object AdminAccess {
     const val ADMIN_EMAIL = "pm8549013@gmail.com"
@@ -57,6 +58,8 @@ data class UserWallet(
     val totalWithdrawnMicros: Long = 0L,
     val claimedPaidViews: Long = 0L,
     val totalClicksCached: Long = 0L,
+    val blocked: Boolean = false,
+    val customCpmCents: Long? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -81,24 +84,30 @@ data class WithdrawalRequest(
 @Keep
 @IgnoreExtraProperties
 data class EarnConfig(
-    // Stored in 1/100 of currency unit (e.g., 32000 = ₹320.00 CPM per 1,000 paid views)
-    val cpmCents: Long = 32000L,
-    // Stored in 1/100 of currency unit (e.g., 5000 = ₹50.00 minimum withdrawal)
-    val minWithdrawCents: Long = 5000L,
-    val currencySymbol: String = "₹",
+    // Stored in 1/100 of currency unit (500 = $5.00 CPM per 1,000 paid views)
+    val cpmCents: Long = 500L,
+    // Stored in 1/100 of currency unit (200 = $2.00 minimum withdrawal)
+    val minWithdrawCents: Long = 200L,
+    // Approximate INR exchange rate per $1 USD for live INR display (85 => $5.00 = ₹425)
+    val inrPerUsd: Long = 85L,
+    val currencySymbol: String = "$",
     val earnEnabled: Boolean = true,
     val updatedBy: String = AdminAccess.ADMIN_EMAIL,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    /**
-     * 1 currency unit = 100,000 micros (1 paisa/cent = 1,000 micros).
-     * Because CPM is per 1,000 views: (cpmCents * 1,000 micros) / 1,000 views = cpmCents micros/view.
-     */
+    fun effectiveCpmCents(wallet: UserWallet?): Long {
+        return wallet?.customCpmCents?.takeIf { it >= 50L } ?: cpmCents.coerceIn(50L, 500000L)
+    }
+
+    fun effectivePerViewMicros(wallet: UserWallet?): Long {
+        return effectiveCpmCents(wallet).coerceIn(50L, 500000L)
+    }
+
     val perViewMicros: Long
-        get() = cpmCents.coerceIn(100L, 500000L)
+        get() = cpmCents.coerceIn(50L, 500000L)
 
     val minWithdrawMicros: Long
-        get() = minWithdrawCents.coerceIn(100L, 10000000L) * CENTS_TO_MICROS
+        get() = minWithdrawCents.coerceIn(50L, 10000000L) * CENTS_TO_MICROS
 
     val cpmDisplay: String
         get() = formatCents(cpmCents)
@@ -110,13 +119,13 @@ data class EarnConfig(
         get() = formatCents(minWithdrawCents)
 
     fun formatMicros(micros: Long): String {
-        val symbol = currencySymbol.ifBlank { "₹" }
+        val symbol = currencySymbol.ifBlank { "$" }
         val value = micros.toDouble() / MICROS_PER_CURRENCY_UNIT.toDouble()
         return String.format(Locale.US, "%s%.2f", symbol, value)
     }
 
     fun formatMicrosPrecise(micros: Long): String {
-        val symbol = currencySymbol.ifBlank { "₹" }
+        val symbol = currencySymbol.ifBlank { "$" }
         val value = micros.toDouble() / MICROS_PER_CURRENCY_UNIT.toDouble()
         return if (micros in 1L..999L) {
             String.format(Locale.US, "%s%.4f", symbol, value)
@@ -126,9 +135,21 @@ data class EarnConfig(
     }
 
     fun formatCents(cents: Long): String {
-        val symbol = currencySymbol.ifBlank { "₹" }
+        val symbol = currencySymbol.ifBlank { "$" }
         val value = cents.toDouble() / 100.0
         return String.format(Locale.US, "%s%.2f", symbol, value)
+    }
+
+    fun formatApproxInrFromMicros(micros: Long): String {
+        val usd = micros.toDouble() / MICROS_PER_CURRENCY_UNIT.toDouble()
+        val inr = (usd * inrPerUsd.coerceIn(1L, 1000L)).roundToLong()
+        return "≈ ₹$inr INR"
+    }
+
+    fun formatApproxInrPer1kFromCents(cents: Long): String {
+        val usd = cents.toDouble() / 100.0
+        val inr = (usd * inrPerUsd.coerceIn(1L, 1000L)).roundToLong()
+        return "≈ ₹$inr / 1k views"
     }
 
     companion object {

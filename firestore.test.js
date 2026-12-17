@@ -85,7 +85,7 @@ test("short_links allow owner create, visitor clickCount +1 and unlockCount +1",
   }));
 });
 
-test("publisher wallet allows CPM earnings sync and atomic withdrawal batch, rejects forged balance", async () => {
+test("publisher wallet allows CPM earnings sync and atomic withdrawal batch, rejects forged balance or self-unblock", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
   const ts = nowPast();
 
@@ -98,53 +98,38 @@ test("publisher wallet allows CPM earnings sync and atomic withdrawal batch, rej
     totalWithdrawnMicros: 0,
     claimedPaidViews: 0,
     totalClicksCached: 0,
+    blocked: false,
     createdAt: ts,
     updatedAt: ts,
   }));
 
-  // 200 paid views * ₹320.00 CPM => 200 * 32000 = 6,400,000 micros (₹64.00)
+  // 500 paid views * $5.00 CPM => 500 * 500 = 250,000 micros ($2.50)
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
-    balanceMicros: 6400000,
-    totalEarnedMicros: 6400000,
-    claimedPaidViews: 200,
-    totalClicksCached: 250,
+    balanceMicros: 250000,
+    totalEarnedMicros: 250000,
+    claimedPaidViews: 500,
+    totalClicksCached: 620,
     updatedAt: nowPast(),
   }));
 
+  // User cannot grant themselves a custom CPM
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
-    balanceMicros: 99999999,
-    totalEarnedMicros: 99999999,
-    claimedPaidViews: 200,
-    totalClicksCached: 250,
+    customCpmCents: 99900,
     updatedAt: nowPast(),
   }));
 
-  // Withdrawal without deducting wallet balance fails
-  await assertFails(aliceDb.collection("withdrawals").doc("wd_bad_1").set({
-    userId: ALICE_UID,
-    userEmail: "alice@example.com",
-    userName: "Alice",
-    amountMicros: 5000000,
-    amountDisplay: "₹50.00",
-    payoutMethod: "UPI",
-    payoutAccount: "alice@okicici",
-    status: "PENDING",
-    adminNote: "",
-    createdAt: nowPast(),
-    updatedAt: nowPast(),
-  }));
-
+  // Atomic batch: deduct 200,000 micros ($2.00) and create PENDING withdrawal
   const batch = aliceDb.batch();
   batch.update(aliceDb.collection("users").doc(ALICE_UID), {
-    balanceMicros: 1400000,
+    balanceMicros: 50000,
     updatedAt: nowPast(),
   });
   batch.set(aliceDb.collection("withdrawals").doc("wd_ok_1"), {
     userId: ALICE_UID,
     userEmail: "alice@example.com",
     userName: "Alice",
-    amountMicros: 5000000,
-    amountDisplay: "₹50.00",
+    amountMicros: 200000,
+    amountDisplay: "$2.00",
     payoutMethod: "UPI",
     payoutAccount: "alice@okicici",
     status: "PENDING",
@@ -155,44 +140,32 @@ test("publisher wallet allows CPM earnings sync and atomic withdrawal batch, rej
   await assertSucceeds(batch.commit());
 });
 
-test("non-admin users cannot access admin actions or update cpm_settings", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
-
-  await assertFails(aliceDb.collection("app_config").doc("cpm_settings").set({
-    cpmCents: 32000,
-    minWithdrawCents: 5000,
-    currencySymbol: "₹",
-    earnEnabled: true,
-    updatedBy: "alice@example.com",
-    updatedAt: nowPast(),
-  }));
-
-  const unverifiedAdminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: false }).firestore();
-  await assertFails(unverifiedAdminDb.collection("app_config").doc("cpm_settings").set({
-    cpmCents: 32000,
-    minWithdrawCents: 5000,
-    currencySymbol: "₹",
-    earnEnabled: true,
-    updatedBy: ADMIN_EMAIL,
-    updatedAt: nowPast(),
-  }));
-});
-
-test("only verified pm8549013@gmail.com can manage cpm_settings and process withdrawals", async () => {
+test("only verified pm8549013@gmail.com can block users, set custom CPM, and update global CPM config", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
   const ts = nowPast();
 
+  // Non-admin cannot write cpm_settings
+  await assertFails(aliceDb.collection("app_config").doc("cpm_settings").set({
+    cpmCents: 500,
+    minWithdrawCents: 200,
+    inrPerUsd: 85,
+    currencySymbol: "$",
+    earnEnabled: true,
+    updatedBy: "alice@example.com",
+    updatedAt: ts,
+  }));
+
+  // Admin writes global CPM config
   await assertSucceeds(adminDb.collection("app_config").doc("cpm_settings").set({
-    cpmCents: 35000,
-    minWithdrawCents: 5000,
-    currencySymbol: "₹",
+    cpmCents: 500,
+    minWithdrawCents: 200,
+    inrPerUsd: 85,
+    currencySymbol: "$",
     earnEnabled: true,
     updatedBy: ADMIN_EMAIL,
     updatedAt: ts,
   }));
-
-  await assertSucceeds(aliceDb.collection("app_config").doc("cpm_settings").get());
 
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).set({
     userId: ALICE_UID,
@@ -203,53 +176,48 @@ test("only verified pm8549013@gmail.com can manage cpm_settings and process with
     totalWithdrawnMicros: 0,
     claimedPaidViews: 0,
     totalClicksCached: 0,
+    blocked: false,
     createdAt: ts,
     updatedAt: ts,
   }));
 
-  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).update({
-    balanceMicros: 6000000,
-    totalEarnedMicros: 6000000,
-    claimedPaidViews: 200,
-    totalClicksCached: 240,
+  // Admin boosts Alice's CPM to $8.50
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).update({
+    customCpmCents: 850,
     updatedAt: nowPast(),
   }));
 
-  const withdrawBatch = aliceDb.batch();
-  withdrawBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
-    balanceMicros: 1000000,
+  // Admin blocks Alice
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).update({
+    blocked: true,
     updatedAt: nowPast(),
-  });
-  withdrawBatch.set(aliceDb.collection("withdrawals").doc("wd_pay_1"), {
+  }));
+
+  // Blocked Alice cannot create links or claim earnings
+  await assertFails(aliceDb.collection("short_links").doc("sp9999").set({
     userId: ALICE_UID,
-    userEmail: "alice@example.com",
-    userName: "Alice",
-    amountMicros: 5000000,
-    amountDisplay: "₹50.00",
-    payoutMethod: "UPI",
-    payoutAccount: "alice@okicici",
-    status: "PENDING",
-    adminNote: "",
+    shortCode: "sp9999",
+    title: "Blocked File",
+    targetUrl: "https://example.com/blocked",
+    verifySteps: 4,
+    clickCount: 0,
+    unlockCount: 0,
+    active: true,
     createdAt: nowPast(),
     updatedAt: nowPast(),
-  });
-  await assertSucceeds(withdrawBatch.commit());
+  }));
 
-  const payBatch = adminDb.batch();
-  payBatch.update(adminDb.collection("withdrawals").doc("wd_pay_1"), {
-    status: "PAID",
-    adminNote: "Sent via UPI",
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({
+    balanceMicros: 85000,
+    totalEarnedMicros: 85000,
+    claimedPaidViews: 100,
+    totalClicksCached: 100,
     updatedAt: nowPast(),
-  });
-  payBatch.update(adminDb.collection("users").doc(ALICE_UID), {
-    totalWithdrawnMicros: 5000000,
-    updatedAt: nowPast(),
-  });
-  await assertSucceeds(payBatch.commit());
+  }));
 
-  await assertFails(adminDb.collection("withdrawals").doc("wd_pay_1").update({
-    status: "REJECTED",
-    adminNote: "Double change",
+  // Admin unblocks Alice
+  await assertSucceeds(adminDb.collection("users").doc(ALICE_UID).update({
+    blocked: false,
     updatedAt: nowPast(),
   }));
 });

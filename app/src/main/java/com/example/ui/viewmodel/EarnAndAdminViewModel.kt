@@ -131,7 +131,7 @@ class EarnAndAdminViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    private var lastSyncedKey: Pair<Long, Long>? = null
+    private var lastSyncedKey: Triple<Long, Long, Long>? = null
 
     init {
         viewModelScope.launch {
@@ -145,8 +145,10 @@ class EarnAndAdminViewModel(
 
     fun syncCpmEarnings(totalPaidViews: Long, totalClicks: Long) {
         val wallet = (walletState.value as? UiState.Success)?.data ?: return
+        if (wallet.blocked) return
         val config = earnConfigState.value
-        val key = totalPaidViews to totalClicks
+        val effectiveCpm = config.effectiveCpmCents(wallet)
+        val key = Triple(totalPaidViews, totalClicks, effectiveCpm)
         val needsViewsSync = config.earnEnabled && totalPaidViews > wallet.claimedPaidViews
         val needsClicksSync = totalClicks > wallet.totalClicksCached
         if (!needsViewsSync && !needsClicksSync) return
@@ -177,6 +179,10 @@ class EarnAndAdminViewModel(
         val wallet = (walletState.value as? UiState.Success)?.data
         if (wallet == null) {
             onError("Wallet is still loading.")
+            return
+        }
+        if (wallet.blocked) {
+            onError("Account suspended by Admin.")
             return
         }
         val config = earnConfigState.value
@@ -211,6 +217,37 @@ class EarnAndAdminViewModel(
             res.fold(
                 onSuccess = { onMessage("Live CPM rates saved") },
                 onFailure = { err -> onMessage(err.message ?: "Failed to save CPM settings") }
+            )
+        }
+    }
+
+    fun adminSetUserBlocked(targetUserId: String, blocked: Boolean, onMessage: (String) -> Unit) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminSetUserBlocked(targetUserId, blocked)
+            _isBusy.value = false
+            res.fold(
+                onSuccess = { onMessage(if (blocked) "User blocked" else "User unblocked") },
+                onFailure = { err -> onMessage(err.message ?: "Failed to update user status") }
+            )
+        }
+    }
+
+    fun adminSetUserCustomCpm(targetUserId: String, customCpmCents: Long?, onMessage: (String) -> Unit) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val res = repository.adminSetUserCustomCpm(targetUserId, customCpmCents)
+            _isBusy.value = false
+            res.fold(
+                onSuccess = {
+                    onMessage(
+                        if (customCpmCents == null) "User reset to Global CPM"
+                        else "User CPM updated"
+                    )
+                },
+                onFailure = { err -> onMessage(err.message ?: "Failed to update user CPM") }
             )
         }
     }

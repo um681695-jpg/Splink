@@ -246,7 +246,7 @@ class SpLinkViewModel(
         _verifyState.update {
             it.copy(
                 isShowingAd = true,
-                adNotice = "Loading AdMob video ad for Step ${current.currentStepNumber}/${current.totalSteps}..."
+                adNotice = "Verifying Step ${current.currentStepNumber}/${current.totalSteps}..."
             )
         }
 
@@ -259,7 +259,7 @@ class SpLinkViewModel(
                 _verifyState.update {
                     it.copy(
                         isShowingAd = false,
-                        adNotice = "Please watch the full video ad to complete Step ${it.currentStepNumber}/${it.totalSteps}."
+                        adNotice = "Please complete the full check to finish Step ${it.currentStepNumber}/${it.totalSteps}."
                     )
                 }
             },
@@ -275,7 +275,7 @@ class SpLinkViewModel(
             _verifyState.update {
                 it.copy(
                     isShowingAd = false,
-                    adNotice = "AdMob video ad unavailable ($reason). Completing in-app safety timer..."
+                    adNotice = "Completing in-app safety timer for Step ${it.currentStepNumber}..."
                 )
             }
             for (sec in FALLBACK_WAIT_SECONDS downTo 1) {
